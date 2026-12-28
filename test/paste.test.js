@@ -1,0 +1,82 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { compile } from "../src/index.js";
+import { song, agreement } from "./music.js";
+const code = readFileSync(new URL("../dist/music-brain.js", import.meta.url), "utf8"), made = compile(code);
+
+test("the pasted file has only its own options, and no complaints", () => {
+  assert.deepEqual(made.problems, []);
+  assert.deepEqual(made.options.map((o) => o.name), ["GENRE", "DEBUG", "HISTORY"]);
+});
+// Like the real thing: windows of the latest 4096 samples, in blocks of 128, at uneven moments.
+for (const fps of [60, 144, 20]) test(`hears everything at ${fps} frames a second`, () => {
+  const s = song({ bpm: 128, plan: [["full", 8], ["break", 3], ["rise", 3], ["full", 5]] }), mono = s.left.map((x, i) => (x + s.right[i]) / 2);
+  const { hear } = new Function(code + "\nreturn { hear };")();
+  const near = 0.05 + 1.5 / fps, late0 = (a) => a.filter((t) => t > 5); // a hit shows in the first frame after it
+  const kicks = [], snares = [], beats = [], drops = [];
+  for (let t = 0.1, f = 0; t < mono.length / 44100; f++) {
+    const dt = (1 / fps) * (0.7 + 0.6 * ((f * 7919 % 101) / 101)), end = Math.floor((t * 44100) / 128) * 128, raw = new Float32Array(4096);
+    raw.set(mono.subarray(Math.max(0, end - 4096), end), Math.max(0, 4096 - end));
+    const m = hear({ t, dt, rate: 44100, playing: true, raw: { mono: raw }, track: { title: "A", position: t } });
+    if (m.kick.hit) kicks.push(t); if (m.snare.hit) snares.push(t); if (m.beat.on && m.beat.bpm) beats.push(t); if (m.drop.hit) drops.push(t);
+    t += dt;
+  }
+  const late = (a) => a.filter((t) => t > 5), T = s.truth;
+  const got = [[kicks, T.kicks], [snares, T.snares], [beats, T.beats]].map(([a, b]) => agreement(late(a), late(b), near));
+  assert.equal(late0(kicks).length, late0(T.kicks).length, "every kick once, and nothing else");
+  assert.ok(got.every((x) => x > 0.95), got.join());
+  assert.equal(drops.length, 1);
+  assert.ok(Math.abs(drops[0] - T.drops[0]) < near);
+});
+test("a new song starts counting from nothing, and silence has no kicks", () => {
+  const s = song({ bpm: 128, plan: [["full", 6]] }), { hear } = new Function(code + "\nreturn { hear };")();
+  const play = (title, sound) => { let m; for (let t = 0.1; t < 6; t += 1 / 60) { const end = Math.floor((t * 44100) / 128) * 128, raw = new Float32Array(4096); raw.set(sound.subarray(Math.max(0, end - 4096), end), Math.max(0, 4096 - end)); m = hear({ t, dt: 1 / 60, rate: 44100, playing: true, raw: { mono: raw }, track: { title, position: t } }); } return m; };
+  const a = play("A", s.left), b = play("B", s.left);
+  assert.ok(a.kick.count > 8);
+  assert.ok(Math.abs(b.kick.count - a.kick.count) <= 1, `${a.kick.count} and then ${b.kick.count}`);
+  assert.equal(play("C", new Float32Array(s.left.length)).kick.count, 0);
+});
+
+const catwalk = readFileSync(new URL("../dist/catwalk.js", import.meta.url), "utf8");
+test("the catwalk's options all make sense to the box", () => {
+  const c = compile(catwalk);
+  assert.deepEqual(c.problems, []);
+  for (const name of ["SCENE", "OPENING", "FLEX", "TWIST", "TWISTBY", "GENRE", "DEBUG"]) assert.ok(c.options.some((o) => o.name === name), name);
+});
+/** The director without a picture: what it decides through a song with a build-up and a drop. */
+function perform(options = {}, fps = 30) {
+  let code = catwalk;
+  for (const [k, x] of Object.entries(options)) code = code.replace(new RegExp(`const ${k} = [^;]+;`), () => `const ${k} = ${JSON.stringify(x)};`);
+  const s = song({ bpm: 126, plan: [["full", 10], ["break", 4], ["rise", 4], ["full", 8]] }), mono = s.left.map((x, i) => (x + s.right[i]) / 2);
+  const show = new Function(code + "\nrgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);\nreturn { hear, direct, stage: opening() };")(), frames = [];
+  for (let t = 0.1; t < mono.length / 44100; t += 1 / fps) {
+    const end = Math.floor((t * 44100) / 128) * 128, raw = new Float32Array(4096);
+    raw.set(mono.subarray(Math.max(0, end - 4096), end), Math.max(0, 4096 - end));
+    const v = { t, dt: 1 / fps, rate: 44100, playing: true, raw: { mono: raw }, track: { title: "A", position: t } }, m = show.hear(v);
+    show.direct(v, m, show.stage);
+    const S = show.stage;
+    frames.push({ t, gaps: S.layers.map((l) => (l.kind === "square" ? l.size : l.size * Math.sin(l.half)) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
+  }
+  return frames;
+}
+test("scenes only change on the 1 of a bar or on a drop, and a drop lands on opposite", () => {
+  const f = perform(), turns = f.filter((x, i) => i && x.scene !== f[i - 1].scene);
+  assert.ok(turns.length >= 2, "changes: " + turns.length);
+  assert.ok(turns.every((x) => x.bar || x.drop), "in the middle of a bar");
+  const drop = f.find((x) => x.drop);
+  assert.ok(drop && turns.includes(drop));
+  assert.equal(drop.wish, drop.scene === "square" ? 45 : 180);
+  assert.ok(f.every((x) => x.layers.flat().every(Number.isFinite)));
+});
+test("shapes are smallest on the 1, and options are obeyed", () => {
+  const f = perform({ SCENE: "square", TWIST: "own", TWISTBY: 77, SPIN: 0 }).filter((x) => x.t > 10 && x.t < 18 && x.section === "groove");
+  assert.ok(f.length > 100 && f.every((x) => x.scene === "square" && x.wish === 77 && x.spin === 0));
+  const mean = (a) => a.reduce((s, x) => s + x.size, 0) / a.length, on = f.filter((x) => x.one && x.beat > 0.15 && x.beat < 0.35), off = f.filter((x) => x.beat > 0.6 && x.beat < 0.8); // the third layer is a little later
+  assert.ok(mean(on) < mean(off) * 0.85, `${mean(on)} and ${mean(off)}`);
+});
+test("no light or block ever touches the catwalk, however the options are set", () => {
+  const corner = Math.hypot(0.8, 0.56); // from the middle they turn around
+  for (const options of [{}, { SCENE: "square", CLOSE: 1.5 }, { SCENE: "chevron", CLOSE: 1.5, OPENING: 60, FLEX: 45, THICK: 2.5 }])
+    assert.ok(Math.min(...perform(options, 20).flatMap((x) => x.gaps)) > corner, JSON.stringify(options));
+});

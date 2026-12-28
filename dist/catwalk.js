@@ -1,0 +1,1333 @@
+// CATWALK: a mirror catwalk hovering over haze, with rows of neon lights that spin and close in on the beat.
+// A director follows the song: it changes the scene, the camera and how far each layer is turned from the next.
+
+// --- Show ---
+const SCENE = "auto"; // Scene: auto = Change with the music, square = Squares, chevron = Chevrons
+const STAY = 32; // Beats before changing scene, 16 to 128, if SCENE is auto | A drop can change it sooner.
+const CAMERA = "auto"; // Camera: auto = Change with the music, centre = Centre, low = Low, high = High, left = Tilted left, right = Tilted right, side = From the side
+// --- Shapes ---
+const OPENING = 120; // Chevron angle, 60 to 170 | How wide the V opens, in degrees. 90 is a square corner.
+const FLEX = 20; // Bend with the music, 0 to 45 | How many degrees the V folds on a big beat.
+const TWIST = "auto"; // Turn between layers: auto = Follow the music, line = In line, spiral = Spiral, quarter = Quarter turns, opposite = Opposite, own = Choose
+const TWISTBY = 30; // Degrees between layers, -180 to 180, if TWIST is own
+const SPIN = 1; // Spin, 0 to 3
+const CLOSE = 1; // How far they close on the beat, 0 to 1.5
+const THICK = 1; // Line thickness, 0.4 to 2.5
+const TRAVEL = 1; // Forward speed, 0 to 3
+const BLOCKS = "both"; // Solid parts: both = Behind the lights, and a hall, lights = Only behind the lights, hall = Only the hall, none = None
+// --- Colours ---
+const COLOURS = "cover"; // Colours: cover = Album cover, shuffle = New pair with every song, theme = Player's colour, own = Choose | Without a cover it uses a pair.
+const FIRST = "#ff3b6b"; // First colour, if COLOURS is own
+const SECOND = "#38c6ff"; // Second colour, if COLOURS is own
+const SWAP = true; // Swap colours when the beat drops
+// --- Light ---
+const GLOW = 1; // Glow, 0 to 2
+const MIRROR = 0.8; // Reflections, 0 to 1
+const HAZE = 0.6; // Haze below, 0 to 1
+const FLASH = 0.5; // Flash strength, 0 to 1 | Turn down if flashing lights bother you.
+// --- Listening ---
+const GENRE = "auto"; // Expect: auto = The track's genre, off = Anything, house = House and dance, techno = Techno, trance = Trance, dnb = Drum and bass, bass = Dubstep and trap, synth = Synthwave and electro, pop = Pop, hiphop = Hip-hop, rnb = R&B and soul, funk = Funk and disco, rock = Rock, punk = Punk, metal = Metal, latin = Latin and Afro, reggae = Reggae and dub, lofi = Lo-fi and downtempo, acoustic = Folk and country and blues, jazz = Jazz, classical = Classical, cinema = Soundtracks, ambient = Ambient | Without a genre in the track, it goes by how the music sounds.
+// --- Advanced ---
+const QUALITY = "balanced"; // Quality: sharp = Sharpest, balanced = Balanced, light = Lightest | Pick Lightest if it stutters.
+const DEBUG = false; // Debug view | Shows what it hears and what the director chose.
+const HISTORY = 8; // Seconds of history, 4 to 20, if DEBUG
+
+// ---- The listener ----
+var Ears = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  var listener_entry_exports = {};
+  __export(listener_entry_exports, {
+    Listener: () => Listener
+  });
+
+  var FFT = class {
+    /** @param {number} size @param {"hann"|"blackman"} window */
+    constructor(size, window = "hann") {
+      if (size < 4 || size & size - 1) throw new RangeError("FFT size must be a power of two");
+      this.size = size;
+      this.re = new Float64Array(size);
+      this.im = new Float64Array(size);
+      this.cos = new Float64Array(size / 2);
+      this.sin = new Float64Array(size / 2);
+      for (let i = 0; i < size / 2; i++) {
+        this.cos[i] = Math.cos(2 * Math.PI * i / size);
+        this.sin[i] = Math.sin(2 * Math.PI * i / size);
+      }
+      this.window = new Float64Array(size);
+      for (let i = 0; i < size; i++) {
+        const a = 2 * Math.PI * i / size;
+        this.window[i] = window === "blackman" ? 0.42 - 0.5 * Math.cos(a) + 0.08 * Math.cos(2 * a) : 0.5 - 0.5 * Math.cos(a);
+      }
+      const bits = Math.log2(size);
+      this.order = new Uint32Array(size);
+      for (let i = 0; i < size; i++) {
+        let r = 0;
+        for (let b = 0; b < bits; b++) r |= (i >> b & 1) << bits - 1 - b;
+        this.order[i] = r;
+      }
+    }
+    /** Reads `size` samples through `at(i)` and writes |X|/size to `out` (size/2 long), as an AnalyserNode does. */
+    magnitudes(at, out) {
+      const { size, re, im, cos, sin, order, window } = this;
+      for (let i = 0; i < size; i++) {
+        re[order[i]] = at(i) * window[i];
+        im[i] = 0;
+      }
+      for (let half = 1; half < size; half *= 2) {
+        const step = size / (half * 2);
+        for (let from = 0; from < size; from += half * 2) {
+          for (let k = 0; k < half; k++) {
+            const a = from + k, b = a + half, c = cos[k * step], s = sin[k * step];
+            const x = re[b] * c + im[b] * s, y = im[b] * c - re[b] * s;
+            re[b] = re[a] - x;
+            im[b] = im[a] - y;
+            re[a] += x;
+            im[a] += y;
+          }
+        }
+      }
+      for (let i = 0; i < size / 2; i++) out[i] = Math.sqrt(re[i] * re[i] + im[i] * im[i]) / size;
+      return out;
+    }
+  };
+  function sizeFor(rate, seconds) {
+    return 2 ** Math.max(8, Math.min(15, Math.round(Math.log2(rate * seconds))));
+  }
+
+  var LOOK = 800;
+  var LEAST = 280;
+  var SLOWEST = 109;
+  var FASTEST = 30;
+  var Tempo = class {
+    /** @param {number} steps How many steps there are in a second. */
+    constructor(steps) {
+      this.steps = steps;
+      this.env = new Float32Array(1024);
+      this.count = 0;
+      this.reset();
+    }
+    reset() {
+      this.from = this.count;
+      this.grid = null;
+      this.sure = 0;
+      this.doubt = 0;
+      this.rival = null;
+      this.looks = 0;
+    }
+    /** The music skipped: what came before says nothing about where the beats are now, but the tempo likely holds. */
+    jump() {
+      this.from = this.count;
+      this.offbeat = 9;
+    }
+    add(x) {
+      this.env[this.count++ & 1023] = x;
+    }
+    /** Looks again. bpm and wide say where the tempo is likely to be, wide in octaves. */
+    look(bpm, wide) {
+      const n = Math.min(LOOK, this.count - this.from);
+      if (n < LEAST) return;
+      const first = this.count - n, raw = (i) => this.env[first + i & 1023];
+      const e = new Float32Array(n);
+      let sum = 0;
+      const R = 40;
+      for (let i = 0; i < Math.min(R, n); i++) sum += raw(i);
+      for (let i = 0; i < n; i++) {
+        if (i + R < n) sum += raw(i + R);
+        if (i - R - 1 >= 0) sum -= raw(i - R - 1);
+        const about = sum / (Math.min(n - 1, i + R) - Math.max(0, i - R) + 1);
+        e[i] = Math.max(0, raw(i) * 0.5 + ((i ? raw(i - 1) : 0) + (i < n - 1 ? raw(i + 1) : 0)) * 0.25 - about);
+      }
+      let mean = 0;
+      for (const x of e) mean += x / n;
+      for (let i = 0; i < n; i++) e[i] -= mean;
+      const far = Math.min(SLOWEST * 4 + 8, n - 100), same = new Float32Array(far);
+      for (let lag = 0; lag < far; lag++) {
+        if (lag && lag < FASTEST - 3) continue;
+        let s = 0;
+        for (let i = lag; i < n; i++) s += e[i] * e[i - lag];
+        same[lag] = s / (n - lag);
+      }
+      if (same[0] < 1e-7) return this.lose();
+      const between = (a, x) => {
+        const i = Math.floor(x);
+        return a[i] + ((a[i + 1] ?? a[i]) - a[i]) * (x - i);
+      };
+      const plain = (p) => {
+        let s = 0, w = 0;
+        for (let k = 1; k <= 4 && p * k < far - 1; k++) {
+          s += between(same, p * k);
+          w++;
+        }
+        return w ? s / w / same[0] : 0;
+      };
+      const rate = (p) => {
+        const near = Math.log2(60 * this.steps / p / bpm) / wide;
+        return plain(p) * Math.exp(-0.5 * near * near);
+      };
+      const best = (from, to, step) => {
+        let top2 = -1, found = from;
+        for (let p = Math.max(FASTEST, from); p <= Math.min(SLOWEST, to); p += step) {
+          const r = rate(p);
+          if (r > top2) [top2, found] = [r, p];
+        }
+        return [found, top2];
+      };
+      let [period, score] = best(FASTEST, SLOWEST, 0.25);
+      const held = this.grid;
+      if (held) {
+        const [p, r] = best(held.period * 0.98, held.period * 1.02, 0.1);
+        const near = Math.abs(period / held.period - 1) < 0.02;
+        const again = this.rival && Math.abs(period / this.rival.period - 1) < 0.02;
+        this.rival = near || r > score * 0.8 ? null : { period, looks: again ? this.rival.looks + 1 : 1 };
+        if (near || !this.rival || this.rival.looks < Math.min(10, 2 + this.looks / 5)) [period, score] = [p, r];
+        else this.looks = 0;
+        this.looks++;
+      }
+      const sure = Math.max(0, plain(period));
+      if (sure < 0.1 || score <= 0) return this.lose();
+      this.doubt = 0;
+      this.sure += (Math.min(1, sure * 1.8) - this.sure) * (held ? 0.4 : 1);
+      const comb = (gap, back2, keep) => {
+        let s = 0, w = 1;
+        for (let x = n - 1 - back2; x > 0; x -= gap, w *= keep) s += between(e, x) * w;
+        return s;
+      };
+      let top = -Infinity, back = 0, exact = period;
+      for (let g = -10; g <= 10; g++) {
+        const gap = period * (1 + g * 15e-4);
+        for (let b = 0; b < gap; b += 0.5) {
+          const s = comb(gap, b, 0.985);
+          if (s > top) [top, back, exact] = [s, b, gap];
+        }
+      }
+      let all = 0, middle = 0;
+      for (let d = -2; d <= 2; d += 0.25) {
+        const s = Math.max(0, comb(exact, back + d, 0.95));
+        all += s;
+        middle += s * d;
+      }
+      if (all) back += middle / all;
+      const start = this.count - 1 - back;
+      if (!held || Math.abs(held.period / exact - 1) > 0.04) {
+        this.grid = { period: exact, start };
+        this.offbeat = 0;
+        if (!held) this.looks = 0;
+        return;
+      }
+      let off = (start - held.start) / exact;
+      off -= Math.round(off);
+      if (Math.abs(off) > 0.25) {
+        const now = held.start + Math.round((this.count - 1 - held.start) / exact) * exact;
+        const keep = comb(exact, ((this.count - 1 - now) % exact + exact) % exact, 0.985);
+        if (top < keep * 1.15 || ++this.offbeat < 3) return;
+      }
+      this.offbeat = 0;
+      held.period += (exact - held.period) * 0.35;
+      held.start += Math.round((start - held.start) / exact) * held.period + off * exact * 0.5;
+    }
+    lose() {
+      this.sure *= 0.7;
+      if (++this.doubt > 30) {
+        this.grid = null;
+        this.sure = 0;
+      }
+    }
+  };
+
+  var PLAIN = Object.freeze({ hit: 1, flow: 0, fade: 1, kick: 0.28, snare: 0.3, gap: 0.2, bpm: 122, wide: 0.8, turn: 1, stay: 1, sweep: 1, bold: 0.55, drops: 1 });
+  var STYLES = {
+    house: { hit: 1.05, bpm: 124, wide: 0.3, bold: 0.48 },
+    techno: { hit: 1.1, fade: 1.6, snare: 0.36, bpm: 132, wide: 0.3, turn: 2, stay: 1.5, sweep: 0.7, bold: 0.5 },
+    trance: { hit: 0.95, flow: 0.25, fade: 0.8, bpm: 137, wide: 0.25, sweep: 1.35, bold: 0.45 },
+    dnb: { hit: 1.05, fade: 1.7, kick: 0.26, snare: 0.27, gap: 0.15, bpm: 173, wide: 0.2, turn: 2, stay: 1.6, sweep: 1.3, bold: 0.42 },
+    bass: { hit: 1.3, flow: 0.1, fade: 0.65, snare: 0.28, bpm: 143, wide: 0.35, sweep: 0.8, bold: 0.45 },
+    synth: { hit: 0.9, flow: 0.15, fade: 0.85, bpm: 112, wide: 0.5, sweep: 0.8 },
+    pop: { hit: 0.95, flow: 0.15, bpm: 116, wide: 0.5, stay: 0.75 },
+    hiphop: { hit: 1.15, flow: 0.05, fade: 0.65, snare: 0.27, bpm: 90, wide: 0.4, stay: 0.75, sweep: 0.55, bold: 0.6 },
+    rnb: { hit: 0.7, flow: 0.4, fade: 0.55, snare: 0.32, bpm: 88, wide: 0.5, sweep: 0.5, bold: 0.75, drops: 0.4 },
+    funk: { hit: 0.95, flow: 0.1, fade: 1.2, snare: 0.27, bpm: 114, wide: 0.35, sweep: 1.2 },
+    rock: { hit: 1.05, flow: 0.1, kick: 0.32, snare: 0.34, bpm: 122, wide: 0.6, sweep: 0.7, bold: 0.5 },
+    punk: { hit: 1.1, fade: 1.4, kick: 0.34, snare: 0.32, gap: 0.15, bpm: 172, wide: 0.45, stay: 1.2, bold: 0.35 },
+    metal: { hit: 1.2, fade: 1.3, kick: 0.38, snare: 0.36, gap: 0.15, bpm: 135, wide: 0.7, sweep: 0.9, bold: 0.35 },
+    latin: { hit: 0.95, flow: 0.1, snare: 0.27, bpm: 100, wide: 0.45, sweep: 1.1, stay: 0.75 },
+    reggae: { hit: 0.8, flow: 0.25, fade: 0.55, snare: 0.27, bpm: 76, wide: 0.4, sweep: 0.45, bold: 0.7, drops: 0.5 },
+    lofi: { hit: 0.45, flow: 0.55, fade: 0.45, kick: 0.32, snare: 0.36, bpm: 80, wide: 0.35, turn: 2, stay: 0.75, sweep: 0.3, bold: 0.95, drops: 0 },
+    acoustic: { hit: 0.45, flow: 0.6, fade: 0.5, kick: 0.34, snare: 0.38, bpm: 108, wide: 0.6, turn: 2, sweep: 0.4, bold: 0.9, drops: 0 },
+    jazz: { hit: 0.4, flow: 0.55, fade: 0.6, kick: 0.32, snare: 0.34, bpm: 125, wide: 0.9, turn: 2, sweep: 0.5, bold: 0.9, drops: 0 },
+    classical: { hit: 0.12, flow: 1, fade: 0.35, kick: 0.45, snare: 0.5, gap: 0.6, bpm: 100, wide: 1, turn: 4, stay: 1.25, sweep: 0.3, bold: 1.2, drops: 0 },
+    cinema: { hit: 0.6, flow: 0.7, fade: 0.4, kick: 0.36, snare: 0.42, gap: 0.35, bpm: 110, wide: 0.9, turn: 2, sweep: 0.5, bold: 0.6 },
+    ambient: { hit: 0.05, flow: 1, fade: 0.25, kick: 0.5, snare: 0.55, gap: 0.8, bpm: 90, wide: 1, turn: 4, stay: 1.5, sweep: 0.2, bold: 1.5, drops: 0 },
+    // Without a genre: named after how the music sounds.
+    gentle: { hit: 0.4, flow: 0.75, fade: 0.5, kick: 0.3, snare: 0.36, turn: 2, sweep: 0.45, bold: 0.9, drops: 0 },
+    fast: { hit: 1, fade: 1.6, gap: 0.15, bpm: 173, wide: 0.35, turn: 2, stay: 1.5, sweep: 1.2, bold: 0.45 }
+  };
+  var WORDS = [
+    ["lofi", /lo-?\s?fi|chill-?hop|trip-?\s?hop|down-?tempo|chill-?out|chill beats|lounge/],
+    ["metal", /metal(?!l)|djent|grindcore|deathcore/],
+    ["punk", /punk|post-hardcore|screamo|\bemo\b/],
+    ["ambient", /ambient|new age|drone|meditat|relax|sleep|\bspa\b|nature sound/],
+    ["cinema", /soundtrack|\bscore\b|\bost\b|cinema|filmi|film\b|movie|trailer|epic|musical|show tune|game/],
+    ["dnb", /drum\s*(&|n|and|'n'?)\s*bass|\bd\s?(&|n)\s?b\b|\bdnb\b|jungle|liquid funk|neurofunk|breakcore/],
+    ["bass", /dub-?step|brostep|riddim|\btrap\b(?! soul)|future bass|bass music|midtempo|glitch hop/],
+    ["trance", /trance|goa\b/],
+    ["techno", /techno|hard-?style|gabber|industrial(?! rock)|schranz|\bebm\b|hardcore/],
+    ["latin", /latin|reggaeton|salsa|bachata|cumbia|samba|bossa|merengue|mariachi|ranchera|corrido|tango|flamenco|afro-?beats?|afro-?pop|amapiano|dancehall|soca|brazil|sertanejo|forro|funk carioca|baile funk/],
+    ["house", /house|\bedm\b|\bdance\b|electro swing|uk garage|2-?step|big room|eurodance|rave|breakbeat|big beat/],
+    ["synth", /synth|retrowave|outrun|vaporwave|chillwave|new wave|dark ?wave|cold ?wave|chiptune|8-?bit|electro\b|electroclash|\bidm\b|80s/],
+    ["hiphop", /hip-?\s?hop|\brap\b|\bdrill\b|grime|boom bap|phonk|crunk/],
+    ["reggae", /reggae|\bska\b|\bdub\b|roots|rocksteady/],
+    ["funk", /funk|disco|boogie|motown/],
+    ["rnb", /r\s?(&|n|and|'n'?)\s?b\b|rnb|\bsoul\b|gospel|trap soul|quiet storm/],
+    ["acoustic", /acoustic|\bfolk|country|americana|bluegrass|singer|songwriter|celtic|unplugged|blues(?! rock)/],
+    ["rock", /rock|grunge|shoegaze|\bindie\b(?! pop)|alternative|alt\b|garage|surf|psychedel|prog\b/],
+    ["classical", /classical|klassi[ks]|clasica|classique|baroque|opera|orchestr|symphon|chamber|concerto|sonata|choral|choir|piano|string quartet|romantic era|renaissance/],
+    ["jazz", /jazz|swing|big band|be-?bop|fusion|ragtime|blues/],
+    ["pop", /pop|chanson|schlager|idol|\bhits\b|top 40/],
+    ["house", /electronic|elektro|electronica|club/]
+  ];
+  function styleOf(genre) {
+    const parts = String(genre || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/\s*[;,/|\\]\s*/).filter(Boolean);
+    let best = "", rank = Infinity;
+    parts.forEach((part, i) => {
+      const at = WORDS.findIndex(([, like]) => like.test(part));
+      const r = i + (at >= WORDS.length - 2 ? 10 : 0);
+      if (at >= 0 && r < rank) [best, rank] = [WORDS[at][0], r];
+    });
+    return best;
+  }
+  var CALM = /calm|chill|relax|mellow|sad|peace|soft|dream|melanch|gentle|sleep|ruhig/;
+  var LIVELY = /energ|party|aggress|happy|excit|upbeat|power|angry|hype|danc/;
+  function tuningFor({ genre = "", mood = "", bpm = 0 } = {}, feel = "", { style = "auto", known = 0 } = {}) {
+    const tagged = styleOf(genre);
+    const name = style === "off" ? "" : style !== "auto" ? style : tagged || feel;
+    const to = { ...PLAIN, ...STYLES[name] };
+    let tag = Number(bpm) || 0;
+    if (known > 0) {
+      to.bpm = known;
+      to.wide = 0.04;
+    } else if (tag > 40 && tag < 260) {
+      for (const x of [tag / 2, tag * 2]) if (x > 58 && x < 200 && Math.abs(Math.log2(x / to.bpm)) < Math.abs(Math.log2(tag / to.bpm)) - 0.3) tag = x;
+      if (tag > 200) tag /= 2;
+      to.bpm = tag;
+      to.wide = 0.06;
+    }
+    const m = String(mood || "").toLowerCase();
+    if (style !== "off" && CALM.test(m)) to.hit *= 0.7, to.sweep *= 0.7, to.flow = Math.min(1, to.flow + 0.2), to.bold += 0.2;
+    else if (style !== "off" && LIVELY.test(m)) to.hit *= 1.12, to.sweep *= 1.15, to.bold -= 0.1;
+    return { ...to, name, source: !name ? "" : style !== "auto" ? "chosen" : tagged ? "genre" : "ear" };
+  }
+
+  var STEPS = 100;
+  var KEEP = 512;
+  var clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
+  var db = (x) => x > 1e-10 ? 20 * Math.log10(x) : -200;
+  var DT = 1 / STEPS;
+  var FLOOR = { low: 0.15, body: 0.05, mid: 0.04, high: 0.01 };
+  var FADE = { low: Math.exp(-DT * 9), body: Math.exp(-DT * 13), mid: Math.exp(-DT * 13), high: Math.exp(-DT * 25) };
+  var ease = (rate) => 1 - Math.exp(-rate * DT);
+  var Listener = class {
+    constructor(rate, { style = "auto" } = {}) {
+      if (!(rate > 0)) throw new RangeError("The sample rate must be above 0");
+      this.rate = rate;
+      this.chosen = style;
+      this.track = {};
+      this.known = 0;
+      this.fft = new FFT(sizeFor(rate, 0.022));
+      this.mags = new Float32Array(this.fft.size / 2);
+      this.tones = new FFT(sizeFor(rate, 0.093));
+      this.toneMags = new Float32Array(this.tones.size / 2);
+      this.view = new FFT(sizeFor(rate, 0.093), "blackman");
+      this.viewMags = new Float32Array(this.view.size / 2);
+      this.length = 2 ** Math.ceil(Math.log2(rate * 1.5 + this.view.size));
+      this.left = new Float32Array(this.length);
+      this.right = new Float32Array(this.length);
+      this.pushed = 0;
+      const bin = (hz) => Math.min(this.fft.size / 2 - 1, Math.max(1, Math.round(hz * this.fft.size / rate)));
+      const band = (a, b) => [bin(a), Math.max(bin(a) + 1, bin(b))];
+      this.bands = { body: band(170, 450), mid: band(1500, 6500), high: band(8e3, 15e3) };
+      this.lowpass = 1 - Math.exp(-2 * Math.PI * 130 / rate);
+      this.pitches = Int8Array.from({ length: this.toneMags.length }, (_, i) => {
+        const hz = i * rate / this.tones.size;
+        return hz < 180 || hz > 2200 ? -1 : ((Math.round(12 * Math.log2(hz / 440)) + 9) % 12 + 12) % 12;
+      });
+      this.tempo = new Tempo(STEPS);
+      this.step = 0;
+      this.history = new Array(KEEP).fill(null);
+      this.events = [];
+      this.pos = 0;
+      this.lowSum = 0;
+      this.clear();
+    }
+    /** Forgets the music so far, but not the count of beats, which only ever goes up. */
+    clear() {
+      this.tempo.reset();
+      this.flux = {};
+      for (const k of ["low", "body", "mid", "high"]) this.flux[k] = { now: 0, before: 0, older: 0, top: 1e-4, held: [0, 0, 0], about: 0 };
+      this.lp = [0, 0];
+      this.lows = [0, 0];
+      this.lowSum = 0;
+      this.quietUntil = this.step + 5;
+      this.snares = [];
+      this.usual = 0;
+      this.maybe = null;
+      this.lastHit = { kick: -9, snare: -9, hat: -9 };
+      this.chroma = new Float32Array(12);
+      this.chromaSlow = new Float32Array(12);
+      this.chromaBeat = null;
+      this.metre = new Float32Array(4);
+      this.settled = false;
+      this.metred = 0;
+      this.rivalOne = null;
+      this.one = 0;
+      this.beatHits = { kick: 0, snare: 0 };
+      this.locked = false;
+      this.topAmp = 1e-3;
+      this.topLow = 1e-4;
+      this.amp = 0;
+      this.lowHold = 0;
+      this.highFast = 0;
+      this.highSlow = 0;
+      this.silent = 9;
+      this.away = 0;
+      this.rest = 0;
+      this.restAt = -9;
+      this.heard = 0;
+      this.kicks = 0;
+      this.density = 0;
+      this.energy = 0;
+      this.swell = 0;
+      this.build = 0;
+      this.rising = 0;
+      this.width = 0;
+      this.balance = 0;
+      this.dropAt = -99;
+      this.dropBeat = -99;
+      this.section = "silent";
+      this.sectionAt = this.time ?? 0;
+      this.wanted = null;
+      this.feel = "";
+      this.retune();
+    }
+    /** Everything measured so far, in seconds. */
+    get time() {
+      return this.step / STEPS;
+    }
+    /** Say what plays. A different track starts afresh; more tags for the same one only change what to expect. */
+    setTrack(track = {}, { known = 0, fresh = false } = {}) {
+      this.track = track;
+      this.known = known;
+      if (fresh) this.clear();
+      else this.retune();
+    }
+    /** Call after a seek. */
+    jump() {
+      this.tempo.jump();
+      this.snares = [];
+      this.away = this.rest = 0;
+    }
+    setStyle(style) {
+      this.chosen = style;
+      this.retune();
+    }
+    retune() {
+      this.tune = tuningFor(this.track, this.feel, { style: this.chosen, known: this.known });
+    }
+    /** Takes the next samples. One channel is taken as both. */
+    push(left, right = left) {
+      const mask = this.length - 1;
+      for (let i = 0; i < left.length; i++) {
+        this.left[this.pushed & mask] = left[i] || 0;
+        this.right[this.pushed & mask] = right[i] || 0;
+        const both = ((left[i] || 0) + (right[i] || 0)) / 2;
+        this.lp[0] += (both - this.lp[0]) * this.lowpass;
+        this.lp[1] += (this.lp[0] - this.lp[1]) * this.lowpass;
+        this.lowSum += this.lp[1] * this.lp[1];
+        this.pushed++;
+        if (this.pushed >= Math.round((this.step + 1) * this.rate / STEPS)) this.advance();
+      }
+    }
+    advance() {
+      this.step++;
+      this.decide(this.measure());
+    }
+    /** What this step sounds like. Everything after this works from these few numbers. */
+    measure() {
+      const { fft, left, right, mags } = this, mask = this.length - 1, from = this.pushed - fft.size;
+      fft.magnitudes((i) => from + i < 0 ? 0 : (left[from + i & mask] + right[from + i & mask]) / 2, mags);
+      const span = Math.round(this.rate / 50);
+      let ll = 0, rr = 0, lr = 0;
+      for (let i = Math.max(0, this.pushed - span); i < this.pushed; i++) {
+        const l = left[i & mask], r = right[i & mask];
+        ll += l * l;
+        rr += r * r;
+        lr += l * r;
+      }
+      const power = { low: Math.sqrt((this.lowSum + this.lows[0]) / 2 / (this.rate / STEPS)) };
+      this.lows[0] = this.lowSum;
+      this.lowSum = 0;
+      for (const name in this.bands) {
+        let loud = 0;
+        for (let i = this.bands[name][0]; i < this.bands[name][1]; i++) loud += mags[i] * mags[i];
+        power[name] = Math.sqrt(loud) * 2;
+      }
+      return { amp: Math.sqrt((ll + rr) / 2 / span), ll, rr, lr, power, notes: this.step % 5 ? null : this.pitch() };
+    }
+    decide({ amp, ll, rr, lr, power, notes }) {
+      this.silent = amp > 1e-3 ? 0 : this.silent + DT;
+      const both = ll + rr;
+      if (both > 1e-9) {
+        this.width += (clamp(1 - 2 * lr / both) - this.width) * ease(4);
+        this.balance += ((rr - ll) / both - this.balance) * ease(4);
+      }
+      for (const name in this.flux) {
+        const f = this.flux[name];
+        f.top = Math.max(power[name], this.topAmp * FLOOR[name], f.top * Math.exp(-DT / 10));
+        const x = power[name] / f.top;
+        f.older = f.before;
+        f.before = f.now;
+        f.now = this.silent ? 0 : Math.max(0, x - f.held[2]);
+        f.held = [Math.max(x, f.held[0] * FADE[name]), f.held[0], f.held[1]];
+        f.about += (f.now - f.about) * ease(5);
+      }
+      const { low, mid, high } = this.flux;
+      this.tempo.add(low.now + 0.5 * mid.now + 0.2 * high.now);
+      this.follow(amp, power);
+      if (notes) for (let i = 0; i < 12; i++) {
+        this.chroma[i] += (notes[i] - this.chroma[i]) * ease(60);
+        this.chromaSlow[i] += (notes[i] - this.chromaSlow[i]) * ease(20);
+      }
+      this.hits();
+      if (!this.silent && this.step % (this.tempo.grid ? 40 : 20) === 0) this.tempo.look(...this.expected());
+      if (this.silent > 2 && this.tempo.grid) this.tempo.reset();
+      this.count();
+      this.sections();
+      this.history[this.step % KEEP] = this.state();
+    }
+    // Hits are found one step late, once it's clear that they peaked.
+    hits() {
+      const { flux: f, tune: t } = this, at = this.time - DT * 2;
+      if (this.silent || this.step < this.quietUntil) {
+        this.maybe = null;
+        return;
+      }
+      const peak = (x) => x.before >= x.now && x.before > x.older ? x.before : 0;
+      const say = (kind, strength, at2) => {
+        this.lastHit[kind] = at2;
+        this.density += 1;
+        this.events.push({ t: at2, kind, strength: clamp(strength) });
+      };
+      const low = peak(f.low), mid = peak(f.mid), high = peak(f.high);
+      this.usual *= Math.exp(-DT / 12);
+      if (low > Math.max(t.kick, f.low.about * 1.5, this.usual * 0.55) && at - this.lastHit.kick > t.gap) {
+        this.usual = Math.max(this.usual, low);
+        say("kick", low, at);
+        this.kicks++;
+        this.beatHits.kick = Math.max(this.beatHits.kick, low);
+        this.maybeDrop(at, low);
+      }
+      if (mid > Math.max(t.snare, f.mid.about * 1.5) && at - this.lastHit.snare > t.gap && !(this.maybe?.mid > mid)) this.maybe = { at, mid, high: 0, body: 0, steps: 3 };
+      const m = this.maybe;
+      if (high > Math.max(0.1, f.high.about * 1.5) && at - this.lastHit.hat > 0.07 && at - this.lastHit.snare > 0.05) {
+        if (m) m.hat = Math.max(m.hat || 0, high);
+        else say("hat", high, at);
+      }
+      if (!m) return;
+      m.high = Math.max(m.high, f.high.now, f.high.before, f.high.older);
+      m.body = Math.max(m.body, f.body.now, f.body.before, f.body.older);
+      if (m.body > (m.mid > 0.6 ? 0.06 : 0.12) && m.high > 0.1) {
+        say("snare", m.mid, m.at);
+        this.snares.push(m.at);
+        if (this.snares.length > 12) this.snares.shift();
+        this.beatHits.snare = Math.max(this.beatHits.snare, m.mid);
+        this.maybe = null;
+      } else if (--m.steps < 0) {
+        if (m.hat) say("hat", m.hat, m.at);
+        this.maybe = null;
+      }
+    }
+    // The beat came back after a while without bass.
+    maybeDrop(at, strength) {
+      const away = Math.max(this.away, at - this.restAt < 0.5 ? this.rest : 0);
+      const enough = this.tempo.grid ? Math.max(2, this.tempo.grid.period / STEPS * 4) : 2.5;
+      if (this.tune.drops <= 0.5 || away < enough || this.heard < 5 || strength < 0.5 || at - this.dropAt < 10) return;
+      this.restAt = -9;
+      this.away = 0;
+      this.dropAt = at;
+      this.dropBeat = this.pos;
+      this.events.push({ t: at, kind: "drop", strength: clamp(0.5 + away / 16), away });
+    }
+    follow(amp, power) {
+      this.amp += (amp - this.amp) * ease(amp > this.amp ? 40 : 6);
+      this.topAmp = Math.max(1e-3, this.amp, this.topAmp * Math.exp(-DT / 40));
+      this.topLow = Math.max(power.low, this.topAmp * 0.08, this.topLow * Math.exp(-DT / 40));
+      this.lowHold = Math.max(power.low, this.lowHold * Math.exp(-DT / 0.35));
+      if (!this.silent) this.heard += DT;
+      if (this.lowHold > this.topLow * 0.35) {
+        if (this.away > 0.5) [this.rest, this.restAt] = [this.away, this.time];
+        this.away = 0;
+      } else if (!this.silent) this.away += DT;
+      const high = this.silent ? 0 : db(power.mid + power.high);
+      this.highFast += (high - this.highFast) * ease(1.5);
+      this.highSlow += (high - this.highSlow) * ease(0.25);
+      this.density *= Math.exp(-DT / 2);
+      const loud = this.silent > 0.3 ? 0 : clamp(1 + db(this.amp / this.topAmp) / 30);
+      const drive = 0.4 + 0.3 * clamp(this.lowHold / this.topLow) + 0.3 * clamp(this.density / 2 / 5);
+      this.energy += (loud * drive - this.energy) * ease(1.2);
+      this.swell += ((this.silent > 0.3 ? 0 : clamp(this.amp / this.topAmp) ** 1.6) - this.swell) * ease(2.2);
+      this.rising += (clamp(0.35 + (this.highFast - this.highSlow) / 6 + (this.density / 2 - 3) / 12) - this.rising) * ease(2);
+      const waiting = this.heard > 5 && this.tune.drops > 0.5 && this.silent < 1 ? clamp((this.away - 1) / 5) * clamp(this.rising * 2) : 0;
+      this.build += (waiting - this.build) * ease(waiting > this.build ? 3 : 14);
+      if (this.heard > 12 && this.step % STEPS === 0) {
+        const rate = this.kicks / this.heard, bpm = this.bpm;
+        const feel = rate < (this.feel === "gentle" ? 0.7 : 0.45) ? "gentle" : bpm > (this.feel === "fast" ? 150 : 158) ? "fast" : "";
+        if (feel !== this.feel) {
+          this.feel = feel;
+          this.retune();
+        }
+      }
+    }
+    pitch() {
+      const next = new Float32Array(12), { toneMags: mags, tones } = this, mask = this.length - 1, from = this.pushed - tones.size;
+      tones.magnitudes((i) => from + i < 0 ? 0 : this.left[from + i & mask] + this.right[from + i & mask], mags);
+      let all = 0;
+      for (let i = 0; i < mags.length; i++) if (this.pitches[i] >= 0) {
+        next[this.pitches[i]] += mags[i] ** 2;
+        all += mags[i] ** 2;
+      }
+      return next.map((x) => all > 1e-12 ? Math.sqrt(x / all) : 0);
+    }
+    // Where to look for the tempo. Snares usually land on every other beat, which settles half or double when no tag does.
+    expected() {
+      const { bpm, wide, name, source } = this.tune;
+      if (wide < 0.1 || name && source !== "ear" || this.snares.length < 5) return [bpm, wide];
+      const gaps = this.snares.slice(1).map((t, i) => t - this.snares[i]), mid = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
+      const steady = gaps.filter((g) => Math.abs(g / mid - 1) < 0.08).length / gaps.length;
+      return steady > 0.7 && this.time - this.snares.at(-1) < 6 && 120 / mid > 62 && 120 / mid < 190 ? [120 / mid, 0.4] : [bpm, wide];
+    }
+    get bpm() {
+      return this.tempo.grid ? 60 * STEPS / this.tempo.grid.period : 0;
+    }
+    // Counts beats. The position glides towards what was measured and never goes back, so no beat comes twice.
+    count() {
+      const grid = this.tempo.grid, before = Math.floor(this.pos);
+      if (grid) {
+        const off = (this.step - 1 - grid.start) / grid.period + 0.01 * STEPS / grid.period - this.pos;
+        const wrong = off - Math.round(off);
+        if (!this.locked) {
+          this.pos += off - Math.floor(off);
+          this.metre.fill(0);
+          this.settled = false;
+          this.metred = 0;
+          this.rivalOne = null;
+        } else this.pos += Math.max(0.2 / grid.period, 1 / grid.period + wrong * ease(4));
+      } else if (!this.silent) this.pos += clamp(this.tune.bpm, 60, 100) / 60 / STEPS;
+      this.locked = !!grid;
+      if (Math.floor(this.pos) === before || !grid) return;
+      const beat = Math.floor(this.pos) - 1, { kick, snare } = this.beatHits;
+      let change = 0;
+      if (this.chromaBeat) for (let i = 0; i < 12; i++) change += Math.max(0, this.chromaSlow[i] - this.chromaBeat[i]);
+      this.chromaBeat = Float32Array.from(this.chromaSlow);
+      for (let i = 0; i < 4; i++) this.metre[i] *= 0.94;
+      this.metre[beat & 3] += change * 1.5 + 0.35 * kick;
+      this.metre[beat + 1 & 3] += 0.2 * snare;
+      this.metre[beat + 3 & 3] += 0.2 * snare;
+      this.beatHits = { kick: 0, snare: 0 };
+      const top = this.metre.indexOf(Math.max(...this.metre)), now = Math.floor(this.pos) & 3;
+      const better = top !== this.one && this.metre[top] > this.metre[this.one] * (this.settled ? 1.3 : 1.12);
+      if (!better || this.rivalOne?.one !== top) this.rivalOne = better ? { one: top, beats: 0 } : null;
+      else this.rivalOne.beats++;
+      this.metred++;
+      if (this.rivalOne && now === top && this.rivalOne.beats >= (this.settled ? 12 : 2)) {
+        this.one = top;
+        this.rivalOne = null;
+      }
+      if (this.metred >= 16) this.settled = true;
+    }
+    sections() {
+      const since = this.time - this.dropAt, beats = this.pos - this.dropBeat;
+      let now;
+      if (this.silent > 0.6) now = "silent";
+      else if (since < 30 && beats < 16 && this.away < 1.5) now = "drop";
+      else if (this.build > 0.45) now = "build";
+      else if (this.away > 2) now = this.heard > 5 ? "breakdown" : "calm";
+      else now = this.energy > (this.section === "groove" ? 0.36 : 0.44) && this.density / 2 > 0.8 ? "groove" : "calm";
+      if (now === this.section) this.wanted = null;
+      else if (now === "drop" || now === "silent" || this.section === "silent") this.enter(now);
+      else if (this.wanted?.name !== now) this.wanted = { name: now, at: this.time };
+      else if (this.time - this.wanted.at > 0.8) this.enter(now);
+    }
+    enter(name) {
+      this.section = name;
+      this.sectionAt = this.time;
+      this.wanted = null;
+      this.events.push({ t: this.time, kind: "section", name });
+    }
+    state() {
+      const m = this.metre, sum = m[0] + m[1] + m[2] + m[3];
+      return {
+        t: this.time,
+        pos: this.pos,
+        bpm: this.bpm,
+        sure: this.tempo.grid ? this.tempo.sure : 0,
+        pace: this.bpm || clamp(this.tune.bpm, 60, 100),
+        one: this.one,
+        barSure: sum ? clamp((m[this.one] / sum - 0.25) * 4) : 0,
+        energy: this.energy,
+        swell: this.swell,
+        build: this.build,
+        section: this.section,
+        sectionAt: this.sectionAt,
+        width: this.width,
+        balance: this.balance,
+        chroma: Float32Array.from(this.chroma),
+        style: this.tune
+      };
+    }
+    /** How things stood at a time, up to about 5 seconds ago. A moment ahead of the sound, beats carry on. */
+    read(time = this.time) {
+      const step = Math.max(1, this.step - KEEP + 1, Math.min(this.step, Math.floor(time * STEPS + 1e-6)));
+      const s = this.history[step % KEEP];
+      if (!s) return this.state();
+      const ahead = this.silent ? 0 : clamp(time - s.t, 0, 0.1);
+      return { ...s, t: s.t + ahead, pos: s.pos + ahead * s.pace / 60 };
+    }
+    /** What happened up to a time, once. */
+    take(time = this.time) {
+      let n = 0;
+      while (n < this.events.length && this.events[n].t <= time) n++;
+      return this.events.splice(0, n);
+    }
+    /** The sound at a time: both waves, and the level in dB of each step from 0 Hz up. */
+    look(time = this.time) {
+      const size = this.view.size, end = clamp(Math.round(time * this.rate), Math.max(0, this.pushed - this.length + size), this.pushed);
+      const left = new Float32Array(size), right = new Float32Array(size), mask = this.length - 1;
+      for (let i = 0; i < size; i++) if (end - size + i >= 0) {
+        left[i] = this.left[end - size + i & mask];
+        right[i] = this.right[end - size + i & mask];
+      }
+      this.view.magnitudes((i) => (left[i] + right[i]) / 2, this.viewMags);
+      return { left, right, freq: Float32Array.from(this.viewMags, db) };
+    }
+  };
+  return __toCommonJS(listener_entry_exports);
+})();
+const { Listener } = Ears; // its own names stay inside
+
+// ---- From frames to one unbroken sound ----
+// Each frame brings the last few thousand samples, most of them seen before. Finding where the old ones end gives
+// every sample exactly once, so slow drawing doesn't make it miss or misplace anything.
+let ear = null, seen = null, trackNow = null, placeNow = 0, missed = 0, joined = 0, still = 0;
+let mem = null, trail = [], news = [];
+function overlap(old, now, expected) {
+  const n = now.length, check = Math.min(256, n >> 2), most = n - check;
+  const fits = (s) => { for (let i = 1; i <= check; i++) if (Math.abs(old[n - i] - now[n - s - i]) > 1e-6) return false; return true; };
+  for (let d = 0; d <= n; d++) {
+    if (expected - d >= 0 && expected - d <= most && fits(expected - d)) return expected - d;
+    if (d && expected + d <= most && fits(expected + d)) return expected + d;
+  }
+  return -1;
+}
+function hear(v) {
+  const track = v.track || {}, id = [track.title, track.artist, track.album].join("\n");
+  if (!ear || ear.rate !== v.rate) { ear = new Listener(v.rate || 44100, { style: GENRE }); seen = trackNow = null; missed = joined = 0; mem = fresh(); trail = []; }
+  if (ear.chosen !== GENRE) ear.setStyle(GENRE);
+  const tags = [id, track.genre, track.mood, track.bpm].join("\n");
+  if (tags !== trackNow) {
+    const other = trackNow === null || !trackNow.startsWith(id + "\n");
+    ear.setTrack({ genre: track.genre, mood: track.mood, bpm: track.bpm }, { fresh: other });
+    if (other) { missed = joined = 0; mem = fresh(); placeNow = track.position || 0; if (track.title) news.push([v.t, "track: " + track.title]); }
+    trackNow = tags;
+  }
+  const at = track.position || 0;
+  if (Math.abs(at - placeNow) > 1.5) { ear.jump(); news.push([v.t, "skipped to another place"]); }
+  placeNow = at;
+
+  const raw = v.raw.mono, expected = Math.round(Math.min(v.dt, 0.5) * ear.rate);
+  still = v.playing && !raw.some((x) => x !== 0) ? still + v.dt : 0;
+  if (!v.playing || !raw.length) { ear.push(new Float32Array(expected)); seen = null; }
+  else {
+    let count = Math.min(raw.length, expected);
+    if (seen && seen.length === raw.length) {
+      const s = overlap(seen, raw, count);
+      if (s >= 0) { count = s; joined++; }
+      else { missed++; if (expected > raw.length) ear.push(new Float32Array(expected - raw.length)); } // too slow: a hole
+    }
+    ear.push(raw.subarray(raw.length - count));
+    seen = Float32Array.from(raw);
+  }
+  return understand(v, ear.read(), ear.take());
+}
+
+// ---- What it knows, as simple as possible to use ----
+function fresh() { return { pos: null, beats: 0, bars: 0, hits: {} }; }
+// m.kick, m.snare, m.hat, m.drop: hit (how hard, only in the frame it happens), pulse (jumps, then falls), count, since
+// m.beat: on, phase, pulse, count, bpm (0 if unknown), period, next, sure     m.bar: on, phase, beat (0 to 3), count, sure
+// m.energy, m.swell, m.build: 0 to 1     m.section: silent, calm, groove, breakdown, build or drop     m.since: seconds in it
+// m.style: name, source, and hit, flow, fade, turn, stay, sweep, bold: how a show should behave     m.notes: C to B
+// m.every(8): true once every 8 beats     m.random(n): chance, always the same for the same n and track
+function understand(v, s, events) {
+  const m = { energy: s.energy, swell: s.swell, build: s.build, section: s.section, since: s.t - s.sectionAt, style: s.style, notes: s.chroma, events };
+  for (const kind of ["kick", "snare", "hat", "drop"]) {
+    const h = (mem.hits[kind] ??= { pulse: 0, count: 0, at: -Infinity });
+    let hit = 0;
+    h.pulse *= Math.exp(-v.dt * (kind === "drop" ? 1.5 : 7));
+    for (const e of events) if (e.kind === kind) { hit = Math.max(hit, e.strength); h.count++; h.at = v.t; }
+    h.pulse = Math.max(h.pulse, hit);
+    m[kind] = { hit, pulse: h.pulse, count: h.count, since: v.t - h.at };
+  }
+  const before = mem.pos ?? s.pos, pos = (mem.pos = Math.max(before, s.pos)), beat = Math.floor(pos), phase = pos - beat;
+  const on = v.playing && beat > Math.floor(before), number = (((beat - s.one) % 4) + 4) % 4, period = 60 / s.pace;
+  if (on) mem.beats++;
+  if (on && !number) mem.bars++;
+  m.beat = { on, phase, count: mem.beats, bpm: s.bpm, period, next: (1 - phase) * period, sure: s.sure, pulse: v.playing ? Math.exp(-phase * period * 6) : 0 };
+  m.bar = { on: on && !number, phase: (number + phase) / 4, beat: number, count: mem.bars, sure: s.barSure };
+  m.every = (beats) => v.playing && Math.floor(pos / beats) > Math.floor(before / beats);
+  let seed = 7;
+  for (const c of trackNow.split("\n")[0]) seed = (seed * 31 + c.charCodeAt(0)) % 99991;
+  m.random = (n) => { const x = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453; return x - Math.floor(x); };
+  return m;
+}
+
+// ---- The show: numbers ----
+const LAYERS = 14, GAP = 2.2, WIDE = 0.8, MIDDLE = 0.5, TAU = Math.PI * 2; // everything turns around a point just above the catwalk
+const CLEAR = Math.hypot(WIDE, MIDDLE + 0.06) + 0.08; // from there past the catwalk's corners: nothing comes closer
+const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const mix = (a, b, t) => a + (b - a) * t;
+const blend = (a, b, t) => a.map((x, i) => mix(x, b[i], t));
+const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+
+// A scene is a shape (its number in the shader), its size open and closed, after how many degrees it looks the same
+// again, how far a beat turns it, and how far apart the layers can be turned in each part of a song.
+const scenes = {
+  square: { shape: 0, open: 2, shut: 1.05, same: 90, notch: 22.5, drift: 5, calm: [0], groove: [8, 12, -10, 6, -15], build: [8, 45], drop: [45, 22.5, 30, -22.5] },
+  chevron: { shape: 1, open: 2.35, shut: 1.2, same: 360, notch: 22.5, drift: 14, calm: [0], groove: [30, -30, 45, 60, -72, 20], build: [30, 180], drop: [180, 90, 120, -60] },
+};
+// x, height, turned, tipped, rolled
+const shots = { centre: [0, 1.15, 0, -0.05, 0], low: [0, 0.4, 0, 0.03, 0], high: [0, 1.42, 0, -0.12, 0], left: [-0.5, 0.95, 0.06, -0.02, 0.22], right: [0.5, 0.95, -0.06, -0.02, -0.22], side: [-0.75, 1.2, 0.15, -0.05, -0.07] };
+const pairs = [["#ff3b6b", "#38c6ff"], ["#ff2fd0", "#2ff3ff"], ["#7dff3a", "#9a4bff"], ["#ff7a1f", "#4fb7ff"], ["#8f5bff", "#ffc53a"], ["#19e0c0", "#b04bff"], ["#ff4632", "#ffb52e"], ["#3a6bff", "#25ffd0"]];
+
+// ---- The show: colours ----
+const linear = (c) => c.map((x) => x ** 2.2);
+let brush = null;
+let rgb = (css) => { // any colour the browser understands
+  brush ??= new OffscreenCanvas(24, 24).getContext("2d", { willReadFrequently: true });
+  brush.clearRect(0, 0, 1, 1); brush.fillStyle = "#fff"; brush.fillStyle = css; brush.fillRect(0, 0, 1, 1);
+  return [...brush.getImageData(0, 0, 1, 1).data].slice(0, 3).map((x) => x / 255);
+};
+function vivid(hue, much = 0.85) { return [0, 8, 4].map((n) => { const k = (n + hue * 12) % 12; return 1 - much * (0.5 + 0.5 * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }); }
+/** The two strongest colours of the cover, as neon. Null if it has none, like a black and white one. */
+function coverPair(cover) {
+  if (!cover || !cover.width) return null;
+  rgb("#000");
+  brush.drawImage(cover, 0, 0, 24, 24);
+  const d = brush.getImageData(0, 0, 24, 24).data, bins = Array.from({ length: 18 }, () => ({ w: 0, x: 0, y: 0 }));
+  for (let i = 0; i < d.length; i += 4) {
+    const [r, g, b] = [d[i] / 255, d[i + 1] / 255, d[i + 2] / 255], top = Math.max(r, g, b), span = top - Math.min(r, g, b);
+    if (span < 0.12) continue;
+    const hue = ((top === r ? (g - b) / span + 6 : top === g ? (b - r) / span + 2 : (r - g) / span + 4) % 6) / 6, w = span * span, k = bins[Math.floor(hue * 18) % 18];
+    k.w += w; k.x += w * Math.cos(hue * TAU); k.y += w * Math.sin(hue * TAU);
+  }
+  const order = bins.map((b, i) => ({ ...b, i })).sort((a, b) => b.w - a.w), first = order[0];
+  if (first.w < 1) return null;
+  const hue = (b) => (Math.atan2(b.y, b.x) / TAU + 1) % 1, apart = (a, b) => Math.min(Math.abs(a - b), 18 - Math.abs(a - b));
+  const second = order.find((b) => apart(b.i, first.i) >= 3 && b.w > first.w * 0.04);
+  return [vivid(hue(first)), second ? vivid(hue(second)) : vivid((hue(first) + 0.12) % 1, 0.55)];
+}
+function colours(v, m, s) {
+  let two = null;
+  if (COLOURS === "own") two = [rgb(FIRST), rgb(SECOND)];
+  else if (COLOURS === "theme") { const a = rgb(v.accent); two = [a, blend([a[2], a[0], a[1]], [1, 1, 1], 0.25)]; }
+  else if (COLOURS === "cover") {
+    const cover = v.track.cover || null;
+    if (cover !== s.cover) { s.cover = cover; s.fromCover = coverPair(cover); }
+    two = s.fromCover;
+  }
+  two ??= pairs[Math.floor(m.random(5) * pairs.length)].map(rgb);
+  // Even out how bright different colours look.
+  two = two.map(linear).map((c) => { const seen = 0.25 * c[0] + 0.6 * c[1] + 0.15 * c[2]; return c.map((x) => (x + 0.01) * clamp(0.6 / (seen + 0.25), 0.7, 1.6)); });
+  return s.swapped ? [two[1], two[0]] : two;
+}
+
+// ---- The show: the director ----
+let stage = null;
+function opening() {
+  return { layers: [], travel: 0, base: 0, spin: 0, way: 1, pos: 0, id: 0, scene: null, since: 0, next: false, shot: "centre", shotBeats: 0, cam: [...shots.centre], twist: 0, wish: 0, past: [], pick: 0, held: 0,
+    sure: 0, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "" };
+}
+const another = (list, not, chance) => { const rest = list.filter((x) => x !== not); return rest[Math.floor(chance * rest.length)] ?? not; };
+/** How far each layer should be turned from the one in front, in degrees. */
+function twistFor(m, s, scene) {
+  const fixed = { line: 0, spiral: scene.groove[0], quarter: scene.same / 4, opposite: scene.same / 2, own: TWISTBY }[TWIST];
+  if (fixed !== undefined) return fixed;
+  const of = (list) => list[s.pick % list.length], drift = (s.energy - 0.5) * scene.drift;
+  if (m.section === "drop") return of(scene.drop); // the first is opposite: that's what a drop lands on
+  if (m.build > 0.15) return mix(scene.build[0], scene.build[1] * 0.9, m.build); // winds up
+  if (m.section === "groove") return of(scene.groove) + drift;
+  return of(scene.calm) + (m.swell - 0.4) * scene.drift * 0.8;
+}
+function direct(v, m, s) {
+  const dt = Math.min(v.dt, 0.1), dropped = m.drop.hit > 0, song = trackNow.split("\n").slice(0, 3).join("\n");
+  s.sure += (clamp((m.beat.bpm ? m.beat.sure : 0) * 2.5) - s.sure) * ease(1.5, dt);
+  s.energy += (m.energy - s.energy) * ease(1.2, dt);
+  const loud = { silent: 0, calm: 0.25, breakdown: 0.3, groove: 0.75, build: 0.55, drop: 1 }[m.section] ?? 0.6;
+  s.punch += (loud * (0.55 + 0.6 * m.energy) - s.punch) * ease(dropped ? 100 : 2, dt);
+
+  // Which scene. Changes wait for the 1 of a bar, and a build-up saves them for its drop.
+  if (m.beat.on) { s.since++; s.shotBeats++; }
+  if (song !== s.song) { if (s.song !== null) s.next = true; s.song = song; s.pick = 0; s.swapped = false; }
+  if (m.section !== s.section) { if (s.section && s.since >= 16 && m.section !== "silent" && m.section !== "build") s.next = true; s.section = m.section; s.pick = s.held = 0; }
+  else if (m.beat.on && ++s.held % 16 === 0) s.pick++;
+  if (s.since >= STAY) s.next = true;
+  const names = Object.keys(scenes);
+  s.scene ??= names[Math.floor(m.random(1) * names.length)];
+  if (SCENE !== "auto") { if (s.scene !== SCENE) { s.scene = SCENE; s.since = 0; } s.next = false; }
+  else if (dropped ? s.since >= 8 : s.next && m.bar.on && (m.build < 0.15 || s.since > STAY * 2)) { s.scene = another(names, s.scene, m.random(m.bar.count + 20)); s.since = 0; s.next = false; }
+  const scene = scenes[s.scene];
+  if (dropped) { s.burst = 1; s.flash = m.drop.hit; s.way = -s.way; if (SWAP) s.swapped = !s.swapped; }
+  s.burst *= Math.exp(-dt * 2.2); s.flash *= Math.exp(-dt * 6);
+
+  // Which camera: a cut when it's lively, a slow move when it's calm.
+  let cut = false;
+  if (CAMERA !== "auto") s.shot = CAMERA;
+  else if (dropped || (m.bar.on && s.shotBeats >= (s.energy > 0.6 ? 8 : 16))) { s.shot = dropped ? another(["low", "centre", "high"], s.shot, m.random(m.bar.count + 60)) : another(Object.keys(shots), s.shot, m.random(m.bar.count + 40)); s.shotBeats = 0; cut = dropped || s.energy > 0.45; }
+  s.cam = blend(s.cam, shots[s.shot], cut ? 1 : ease(1.1, dt));
+
+  // Spin: a notch on every beat and a glide in between, or only the glide while the beat isn't clear.
+  const pos = m.beat.count + m.beat.phase, whole = Math.floor(pos), part = pos - whole;
+  const step = clamp(pos - s.pos, 0, 1), notch = whole + mix(part, 1 - (1 - Math.min(1, part * 2.2)) ** 4, 0.75);
+  const turned = pos >= s.pos && s.notch !== undefined ? clamp(notch - s.notch, 0, 1.5) : 0;
+  s.pos = pos; s.notch = notch;
+  s.spin += (s.way * SPIN * scene.notch * mix(step * 0.5, turned, s.sure) * (0.35 + 0.65 * s.punch) * TAU) / 360;
+
+  // The row glides towards you. Layers that have passed come back at the far end.
+  s.travel += (TRAVEL * dt * (0.12 + 0.75 * s.energy) * (1 + 0.8 * s.burst)) / (m.beat.period * 4);
+  s.wish = twistFor(m, s, scene);
+  s.past.unshift([v.t, s.wish]);
+  while (s.past.length > 400 || v.t - s.past[s.past.length - 1][0] > 3) s.past.pop();
+  const made = () => ({ id: s.id++, turn: null, kind: s.scene, grow: 1 });
+  while (s.layers.length < LAYERS) s.layers.push(made());
+  while (s.travel >= 1) { s.travel--; s.layers.shift(); s.base += s.wish; s.layers.push(made()); }
+  s.base %= 360;
+
+  if (m.kick.hit) s.kicks.unshift({ at: v.t, power: m.kick.hit * (0.4 + 0.6 * s.punch) });
+  while (s.kicks.length > 6 || (s.kicks.length && v.t - s.kicks[s.kicks.length - 1].at > 2.5)) s.kicks.pop();
+
+  const wanted = colours(v, m, s), k = dropped || !s.one ? 1 : ease(1.6, dt);
+  s.one = s.one ? blend(s.one, wanted[0], k) : wanted[0]; s.two = s.two ? blend(s.two, wanted[1], k) : wanted[1];
+  s.haze += ((0.55 + 0.6 * m.build + 0.2 * m.swell) * (1 - 0.6 * s.burst) - s.haze) * ease(dropped ? 100 : 1.5, dt);
+
+  s.layers.forEach((layer, i) => place(v, m, s, layer, i, dt, dropped));
+}
+/** 1 when shut, 0 when open. Closes just before the beat, so it lands on it, then lets go. */
+function squeeze(m, at) { // at: beats ago
+  const pos = m.bar.beat + m.beat.phase - at, n = Math.floor(pos), f = pos - n, big = (k) => (((k % 4) + 4) % 4 === 0 ? 1 : 0.4);
+  return Math.max(big(n) * Math.exp(-f * 3.2), f > 0.84 ? big(n + 1) * ((f - 0.84) / 0.16) ** 2 : 0);
+}
+const wave = (age, i, speed) => { const d = (age * speed - i) / 1.1; return Math.exp(-d * d); }; // light running down the row
+function place(v, m, s, layer, i, dt, dropped) {
+  // Changing shape runs down the row: each layer folds away and comes back as the new one. A drop is a hard cut.
+  if (layer.kind !== s.scene) {
+    if (dropped) { layer.kind = s.scene; layer.turn = null; }
+    else if (s.since + m.beat.phase > i * 0.14 && (layer.grow -= dt * 6) <= 0) { layer.kind = s.scene; layer.turn = null; layer.grow = 0; }
+  } else layer.grow = Math.min(1, layer.grow + dt * 5);
+  const scene = scenes[layer.kind], late = i * 0.09 * m.beat.period;
+  const wish = (s.past.find(([t]) => v.t - t >= late) || s.past[s.past.length - 1])[1], goal = s.base + i * wish;
+  if (layer.turn === null) layer.turn = goal;
+  let off = (goal - layer.turn) % scene.same; // the short way round
+  if (off > scene.same / 2 + 0.01) off -= scene.same; else if (off < -scene.same / 2 - 0.01) off += scene.same;
+  layer.turn += off * ease(dropped ? 9 : 5, dt);
+  const kick = s.kicks.reduce((sum, k) => Math.max(sum, k.power * wave(v.t - k.at, i, 16)), 0);
+  const beat = squeeze(m, i * 0.09) * s.punch, loose = 0.25 * m.swell + 0.5 * m.kick.pulse * s.punch;
+  const shut = clamp(CLOSE * Math.max(mix(loose, beat, s.sure), 0.35 * m.build), 0, 1.25);
+  layer.shut = shut;
+  layer.z = (i + 1 - s.travel) * GAP + 0.4;
+  layer.angle = ((layer.turn + (layer.id % 2 ? 1 : -1) * m.snare.pulse * s.punch * scene.same * 0.025) * TAU) / 360 + s.spin + (scene.shape ? TAU / 4 : 0);
+  layer.half = (clamp(OPENING - FLEX * Math.min(1, shut), 30, 175) * TAU) / 720;
+  // Never into the catwalk, and out of the way of the camera.
+  const least = (CLEAR + 0.032 * THICK) / (scene.shape ? Math.sin(layer.half) : 1);
+  layer.size = Math.max(least, mix(1.9, 0, clamp((layer.z - 1) / 3)), mix(scene.open, scene.shut, shut) * (1 + 0.45 * s.burst * (1 - i / LAYERS)) * (1.3 - 0.3 * layer.grow));
+  layer.there = clamp((LAYERS - i - 1 + s.travel) / 1.5);
+  layer.light = layer.grow * (0.42 + 0.3 * s.energy + 1.1 * kick + 0.5 * beat * s.sure + 0.8 * s.burst) * (v.playing ? 1 : 0.5) * clamp((layer.z - 0.8) / 2) * clamp((LAYERS + 0.4 - i - 1 + s.travel) / 2);
+  layer.white = clamp(0.5 * kick + 0.7 * s.burst);
+}
+
+// ---- The show: drawing ----
+const SHADER = `#version 300 es
+precision highp float;
+#define N ${LAYERS}
+uniform vec2 size; uniform vec3 eye; uniform mat3 turn; uniform float zoom, time, travel, thick, glow, mirror, haze, flash, energy;
+uniform vec4 layer[N];  // z, cos, sin, size
+uniform vec4 light[N];  // colour, white
+uniform vec4 form[N];   // shape, direction of an arm, a number of its own
+uniform float there[N]; // 0 while it fades in, far away
+uniform vec2 blocks;    // around the lights, the hall
+uniform vec3 one, two;
+uniform vec2 kicks[6];  // seconds ago, power
+out vec4 colour;
+const float WIDE = ${WIDE.toFixed(2)};
+
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y); }
+float cloud(vec2 p) { return 0.55 * noise(p) + 0.3 * noise(p * 2.1 + 7.0) + 0.15 * noise(p * 4.3 + 3.0); }
+
+float outline(vec2 p, float s, vec4 f) {
+  if (f.x < 0.5) { vec2 q = abs(p) - s; return abs(length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)); }
+  p.y = abs(p.y); p.x -= s; // the tip points outwards, the arms reach back
+  return length(p - f.yz * clamp(dot(p, f.yz), 0.0, 1.45 * s));
+}
+// A neon tube: a hot core that never gets thinner than a pixel, and its glow.
+vec3 tube(float d, float w, float soft, vec4 l) {
+  float r = max(w, soft * 0.6), core = smoothstep(r + soft, r - soft, d) * w / r;
+  float halo = glow * (0.36 * exp(-d * 10.0) + 0.06 * exp(-d * 2.6));
+  return l.rgb * (core * 2.4 + halo * 1.6) + vec3(core * (0.12 + 0.9 * l.a) * dot(l.rgb, vec3(0.5)));
+}
+float box(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
+// The solid piece that carries a light, seen from the front: it lies behind the tube and along its outside, so it
+// stays clear of the catwalk too. A chevron's is one V that bends along, a square's is two halves, each an L.
+const float BACK = 0.36;
+float housing(vec2 p, float s, vec4 f) {
+  float mid = (BACK - 0.055) * 0.5, thin = (BACK + 0.055) * 0.5;
+  if (f.x < 0.5) {
+    vec2 q = abs(p) - s;
+    return max(abs(max(q.x, q.y) - mid) - thin, 0.018 - abs(p.x + p.y) * 0.7071);
+  }
+  p.y = abs(p.y); p.x -= s;
+  vec2 u = vec2(dot(p, f.yz), dot(p, vec2(f.z, -f.y))); // along the arm, and outwards
+  return box(u - vec2(0.725 * s - 2.0, mid), vec2(0.725 * s + 2.0, thin)); // too long at the tip, where the halves meet
+}
+// The hall: big blocks that hang still, left, right and overhead, between one light and the next.
+float hall(vec2 p, float id) {
+  float side = step(0.0, p.x), a = hash(vec2(side + 3.0, id)), b = hash(vec2(side + 9.0, id)), c = hash(vec2(17.0, id));
+  float walls = box(vec2(abs(p.x) - 4.3 - 0.9 * a, p.y - 3.0 * b + 0.6), vec2(0.75, 1.1 + 1.3 * a));
+  return min(walls, box(p - vec2(2.4 * c - 1.2, 4.2 + 0.7 * b), vec2(1.0 + 1.3 * c, 0.4)));
+}
+// Goes through a slab from t0 to t1 until it touches a block. Gives where, or -1. And for a front, how far from its edge.
+vec2 meet(vec3 from, vec3 ray, float t0, float t1, vec2 c, int i, bool big) {
+  float t = max(t0, 0.02), side = length(ray.xy) + 1e-3, d = 0.0;
+  for (int k = 0; k < 9; k++) {
+    vec2 q = (from + ray * t).xy; if (!big) { q.y -= ${MIDDLE.toFixed(2)}; q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x); }
+    d = big ? hall(q, form[i].w) : housing(q, layer[i].w, form[i]);
+    if (d < 0.004) return vec2(t, k == 0 ? -d : -1.0); // touched at once: the front. Later: a side.
+    t += 0.85 * d / side + 0.001;
+    if (t > t1) break;
+  }
+  return vec2(-1.0);
+}
+void main() {
+  vec2 at = (2.0 * gl_FragCoord.xy - size) / size.y;
+  vec3 ray = turn * normalize(vec3(at, zoom));
+  float pixel = 2.0 / (size.y * zoom);
+  float deck = ray.y < -1e-4 ? -eye.y / ray.y : 1e9; // where the ray meets the catwalk's height
+  vec3 hit = eye + ray * deck;
+  bool on = deck < 1e8 && abs(hit.x) < WIDE;
+  vec3 all = vec3(0.0), both = mix(one, two, 0.5);
+
+  // What the catwalk adds: dark glass with seams, and a light along both edges that kicks run down.
+  vec3 floor_ = vec3(0.0);
+  if (deck < 60.0) {
+    float fade = exp(-deck * 0.06), soft = deck * pixel, run = 0.0;
+    for (int i = 0; i < 6; i++) { float d = (hit.z - kicks[i].x * 35.0) / 2.2; run += kicks[i].y * exp(-d * d); }
+    if (on) {
+      float seam = abs(fract((hit.z + travel) / 1.1) - 0.5) * 1.1, wide = 0.008 + soft / max(-ray.y, 0.05);
+      floor_ += both * (0.012 + 0.0032 * smoothstep(wide, 0.0, seam) / wide + 0.05 * run) * fade;
+    }
+    floor_ += tube(abs(abs(hit.x) - WIDE), 0.012, soft, vec4(mix(one, two, step(0.0, hit.x)) * (0.35 + 1.5 * run), 0.3 * run)) * fade;
+  }
+  // Mirrors reflect best at a flat angle.
+  float shine = mirror * mix(0.42, 1.0, pow(1.0 - min(1.0, -ray.y), 3.0)), left = 1.0; // how much light still gets through
+  bool past = false;
+  // From near to far: each light, the blocks that carry it, and the hall behind it.
+  for (int i = 0; i < N && left > 0.02; i++) {
+    float t = (layer[i].x - eye.z) / ray.z;
+    if (ray.z < 0.02) break;
+    if (!past && t > deck) { past = true; all += floor_ * left; if (on) left *= shine; }
+    bool seen = on && past; // in the mirror everything is upside down
+    vec3 from = seen ? vec3(eye.x, -eye.y, eye.z) : eye, to = seen ? vec3(ray.x, -ray.y, ray.z) : ray;
+    float soft = t * pixel, end = on && !past ? deck : 1e9; // the catwalk hides what's under it
+    vec2 c = layer[i].yz;
+    if (t > 0.05) {
+      vec3 p = from + to * t;
+      if (seen) soft += 0.012 * p.y;
+      vec2 q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
+      all += tube(outline(q, layer[i].w, form[i]), thick, soft, light[i]) * left * exp(-t * 0.045);
+    }
+    for (int k = 0; k < 2; k++) {
+      if ((k == 0 ? blocks.x : blocks.y) < 0.5) continue;
+      float t0 = t + (k == 0 ? 0.03 : 0.95) / ray.z, t1 = t0 + (k == 0 ? 0.5 : 0.95) / ray.z;
+      if (t1 < 0.05) continue;
+      vec2 m = meet(from, to, t0, t1, c, i, k == 1);
+      if (m.x < 0.0 || m.x > end) continue;
+      vec3 p = from + to * m.x;
+      vec2 q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
+      float d = outline(q, layer[i].w, form[i]), deep = p.z - layer[i].x, fine = m.x * pixel, lit;
+      if (k == 0) lit = m.y >= 0.0 ? 0.30 * exp(-d * 3.5) : 0.55 * exp(-d * 2.5 - deep * 3.0);
+      else lit = (m.y >= 0.0 ? 0.16 : 0.10) / (1.0 + 0.9 * d * d + 0.5 * deep);
+      if (m.y >= 0.0) lit += (k == 0 ? 0.5 * exp(-d * 2.2) : 0.35 / (1.0 + d * d)) * smoothstep(0.016 + fine, 0.0, m.y) * 0.016 / (0.016 + fine); // edges catch the light
+      float solid = min(1.0, 1.35 * exp(-m.x * 0.035)) * there[i]; // far ones sink into the dark
+      all += (light[i].rgb * lit * exp(-m.x * 0.045) + both * 0.004) * solid * left;
+      left *= 1.0 - solid;
+    }
+  }
+  if (!past) all += floor_ * left;
+  // Sky and void, behind everything. The haze lies in two sheets far below.
+  if (!on && left > 0.02) {
+    vec3 sky = both * (0.028 * exp(-abs(ray.y + 0.02) * 5.0)) * (0.5 + energy);
+    for (int i = 0; i < 2; i++) {
+      float deep = i == 0 ? 3.2 : 7.0;
+      if (ray.y > -0.015) break;
+      float t = -(eye.y + deep) / ray.y; vec3 p = eye + ray * t;
+      float c = cloud(p.xz * (i == 0 ? 0.22 : 0.13) + vec2(time * 0.05, travel * 0.12 + time * 0.03));
+      c = smoothstep(0.32, 0.85, c) * exp(-t * 0.045) * exp(-abs(p.x) * 0.09);
+      sky += mix(one, two, smoothstep(-6.0, 6.0, p.x + 4.0 * sin(p.z * 0.15))) * c * haze * (i == 0 ? 0.42 : 0.6);
+    }
+    all += sky * left;
+  }
+  all += (both * 0.6 + 0.4) * flash;
+  all = 1.0 - exp(-all * 1.25);
+  all = pow(all, vec3(1.0 / 2.2)) * (1.0 - 0.22 * dot(at * vec2(size.y / size.x, 1.0), at * vec2(size.y / size.x, 1.0)));
+  colour = vec4(all + (hash(gl_FragCoord.xy + fract(time) * 61.0) - 0.5) / 160.0, 1.0); // a little noise, or dark parts show bands
+}`;
+const CORNERS = `#version 300 es
+out vec2 uv; void main() { uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0; gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0); }`;
+const SHEET = `#version 300 es
+precision mediump float; in vec2 uv; uniform sampler2D image; out vec4 colour; void main() { colour = texture(image, vec2(uv.x, 1.0 - uv.y)); }`;
+let gl = null, kit = null, lost = false;
+function program(fragment) {
+  const p = gl.createProgram();
+  for (const [kind, code] of [[gl.VERTEX_SHADER, CORNERS], [gl.FRAGMENT_SHADER, fragment]]) {
+    const s = gl.createShader(kind);
+    gl.shaderSource(s, code); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error("Shader: " + gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error("Shader: " + gl.getProgramInfoLog(p));
+  const known = {};
+  return { p, at: (name) => (known[name] ??= gl.getUniformLocation(p, name)) };
+}
+/** Lets the card draw fewer pixels than the screen has. Null when there's no need. */
+function smaller(w, h, full) {
+  if (full) return null;
+  if (kit.small?.w !== w || kit.small?.h !== h) {
+    if (kit.small) { gl.deleteFramebuffer(kit.small.frame); gl.deleteTexture(kit.small.image); }
+    const image = gl.createTexture(), frame = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, image); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, image, 0);
+    kit.small = { w, h, image, frame };
+  }
+  return kit.small.frame;
+}
+function show(v, m) {
+  stage ??= opening();
+  const s = stage;
+  direct(v, m, s);
+  const [cw, ch] = [v.canvas.width, v.canvas.height];
+  if (!cw || !ch) return;
+  const [scale, most] = { sharp: [1, 8e6], balanced: [1, 2.1e6], light: [0.7, 7e5] }[QUALITY], size = Math.min(scale, Math.sqrt(most / (cw * ch)));
+  const [w, h] = [Math.max(2, Math.round(cw * size)), Math.max(2, Math.round(ch * size))], aspect = w / h;
+  const small = smaller(w, h, w === cw && h === ch), { p, at } = kit.show;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, small);
+  gl.viewport(0, 0, w, h);
+  gl.useProgram(p);
+
+  const [x, y, yaw, pitch, roll] = s.cam, sway = 1 - 0.5 * s.energy;
+  const [a, b, c] = [yaw + 0.03 * Math.sin(v.t * 0.19) * sway, pitch + 0.015 * Math.sin(v.t * 0.23 + 1) * sway, roll + 0.03 * Math.sin(v.t * 0.13 + 2)];
+  const [cy, sy, cp, sp, cr, sr] = [Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b), Math.cos(c), Math.sin(c)];
+  const right = [cy, 0, -sy], ahead = [sy * cp, sp, cy * cp], up = [-sy * sp, cp, -cy * sp];
+  gl.uniformMatrix3fv(at("turn"), false, [...right.map((r, i) => r * cr + up[i] * sr), ...up.map((u, i) => u * cr - right[i] * sr), ...ahead]);
+  gl.uniform3f(at("eye"), x + 0.12 * Math.sin(v.t * 0.21) * sway, y + 0.08 * Math.sin(v.t * 0.16), 0);
+  gl.uniform2f(at("size"), w, h);
+  const f = { zoom: 1.6 * Math.min(1, 0.25 + aspect * 0.75) * (1 + 0.05 * m.kick.pulse * s.punch - 0.12 * s.burst + 0.12 * m.build), time: v.t % 3600, travel: ((s.id - LAYERS + s.travel) * GAP) % 1100,
+    thick: 0.032 * THICK, glow: GLOW, mirror: MIRROR, haze: HAZE * s.haze * (0.7 + 0.5 * m.kick.pulse * s.punch + 0.3 * m.swell), flash: FLASH * s.flash * 1.2, energy: s.energy };
+  for (const name in f) gl.uniform1f(at(name), f[name]);
+  const grey = (c) => blend(c, Array(3).fill(0.3 * c[0] + 0.55 * c[1] + 0.15 * c[2]), 0.65 * m.build); // colour drains before a drop
+  const one = grey(s.one), two = grey(s.two), layers = [], lights = [], forms = [], theres = [];
+  for (const l of s.layers) {
+    const col = scenes[l.kind].shape ? (l.id % 2 ? one : two) : l.id % 6 < 3 ? one : two, there = l.there;
+    layers.push(l.z, Math.cos(l.angle), Math.sin(l.angle), l.size);
+    lights.push(...col.map((q) => q * l.light), l.white);
+    forms.push(scenes[l.kind].shape, -Math.cos(l.half), Math.sin(l.half), l.id % 97);
+    theres.push(there);
+  }
+  gl.uniform4fv(at("layer"), layers); gl.uniform4fv(at("light"), lights); gl.uniform4fv(at("form"), forms); gl.uniform1fv(at("there"), theres);
+  gl.uniform2f(at("blocks"), BLOCKS === "both" || BLOCKS === "lights" ? 1 : 0, BLOCKS === "both" || BLOCKS === "hall" ? 1 : 0);
+  gl.uniform3fv(at("one"), one); gl.uniform3fv(at("two"), two);
+  gl.uniform2fv(at("kicks"), Array.from({ length: 6 }, (_, i) => (s.kicks[i] ? [v.t - s.kicks[i].at, s.kicks[i].power] : [99, 0])).flat());
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (small) {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, small); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, cw, ch, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+}
+
+// ---- The debug view ----
+function debug(v, m, g) {
+  const now = v.t, clamp = (x) => Math.max(0, Math.min(1, x));
+  const tint = { kick: v.accent, snare: v.ink, hat: v.muted };
+  const sectionTint = { silent: v.rule, calm: v.mix(0.35, v.rule, v.muted), groove: v.muted, breakdown: v.mix(0.35, v.paper, v.accent), build: v.mix(0.65, v.paper, v.accent), drop: v.accent };
+  for (const e of m.events) if (e.kind === "section") news.push([now, "section: " + e.name]); else if (e.kind === "drop") news.push([now, "DROP"]);
+  while (news.length > 30) news.shift();
+  trail.push({ t: now, dt: v.dt, kick: m.kick.hit, snare: m.snare.hit, hat: m.hat.hit, beat: m.beat.on, bar: m.bar.on, energy: m.energy, build: m.build, section: m.section, drop: m.drop.hit });
+  while (now - trail[0].t > HISTORY) trail.shift();
+  const recent = trail.filter((p) => now - p.t < 1), fps = recent.length / Math.max(0.001, recent.reduce((s, p) => s + p.dt, 0));
+
+  const text = (s, x, y, color = v.ink, align = "left") => { g.fillStyle = color; g.textAlign = align; g.fillText(s, x, y); };
+  const row = (name, value, color) => [15, (w) => {
+    text(name, 0, 11, v.muted);
+    let s = String(value);
+    while (s.length > 2 && g.measureText(s).width > w - 72) s = s.slice(0, -2) + "…";
+    text(s, 72, 11, color);
+  }];
+  const meter = (name, x, color = v.accent, mark) => [15, (w) => {
+    text(name, 0, 11, v.muted);
+    g.fillStyle = v.rule; g.fillRect(72, 4, w - 108, 7);
+    g.fillStyle = color; g.fillRect(72, 4, (w - 108) * clamp(x), 7);
+    if (mark !== undefined) { g.fillStyle = v.ink; g.fillRect(72 + (w - 108) * clamp(mark), 2, 1.5, 11); }
+    text(x.toFixed(2), w, 11, v.ink, "right");
+  }];
+  const across = (w, t) => w * (1 - (now - t) / HISTORY);
+  const lane = (kind) => [24, (w) => {
+    g.fillStyle = v.rule; g.fillRect(72, 21, w - 72, 1);
+    g.fillStyle = tint[kind];
+    for (const p of trail) if (p[kind]) g.fillRect(70 + across(w - 72, p.t), 21 - 18 * p[kind], 2, 18 * p[kind]);
+    text(kind, 0, 19, v.muted);
+    text(m[kind].count, 64, 19, v.ink, "right");
+  }];
+  const line = (w, h, key, color) => { g.strokeStyle = color; g.lineWidth = 1.5; g.beginPath(); for (const p of trail) g.lineTo(across(w, p.t), h - 1 - (h - 2) * clamp(p[key])); g.stroke(); };
+  const name = m.style.name || "balanced", source = { genre: "from the genre", ear: "by ear", chosen: "set by you" }[m.style.source];
+  const cards = [
+    ["Sound", [
+      [38, (w) => { g.strokeStyle = v.ink; g.lineWidth = 1; g.beginPath(); const n = Math.min(1024, v.wave.length); for (let i = 0; i < n; i += 2) g.lineTo((i / n) * w, 19 - v.wave[i] * 18); g.stroke(); }],
+      [38, (w) => { const b = v.bars(40); g.fillStyle = v.muted; b.forEach((x, i) => g.fillRect((i * w) / 40, 36 - x * 34, w / 40 - 1.5, x * 34)); }],
+      row("drawing", `${fps.toFixed(0)} frames/s`),
+      row("listening", still > 2 ? "silence: is the player muted?" : missed > joined ? "to a preview, not a song" : `${missed} gaps`, still > 2 || (missed > 5 && missed <= joined) ? v.danger : v.ink),
+    ]],
+    ["Drums", [lane("kick"), lane("snare"), lane("hat")]],
+    ["Beat", [
+      [40, (w) => {
+        for (let i = 0; i < 4; i++) {
+          const lit = i === m.bar.beat ? 0.25 + 0.75 * m.beat.pulse : 0;
+          g.fillStyle = v.mix(m.beat.bpm ? lit : lit * 0.4, v.rule, i ? v.ink : v.accent);
+          g.fillRect((i * w) / 4, 0, w / 4 - 4, 32);
+          text(i + 1, (i * w) / 4 + 6, 13, v.paper);
+        }
+      }],
+      row("tempo", m.beat.bpm ? `${m.beat.bpm.toFixed(1)} BPM` : "not found yet, walking pace"),
+      meter("certainty", m.beat.sure), meter("bar", m.bar.sure),
+      row("counted", `${m.beat.count} beats, ${m.bar.count} bars`),
+    ]],
+    ["Song", [
+      [22, (w) => {
+        for (let i = 0, from = 0; i < trail.length; i++) if (trail[i + 1]?.section !== trail[i].section) { // one piece per section
+          const x = across(w, trail[from].t), end = trail[i + 1] ? across(w, trail[i + 1].t) : w;
+          g.fillStyle = sectionTint[trail[i].section]; g.fillRect(x, 0, end - x, 16);
+          from = i + 1;
+        }
+        g.fillStyle = v.danger;
+        for (const p of trail) if (p.drop) g.fillRect(across(w, p.t) - 1, 0, 3, 20);
+      }],
+      row("section", `${m.section}, ${m.since.toFixed(0)}s`, m.section === "drop" ? v.accent : v.ink),
+      [34, (w) => { g.fillStyle = v.rule; g.fillRect(0, 30, w, 1); line(w, 30, "energy", v.ink); line(w, 30, "build", v.accent); }],
+      meter("energy", m.energy, v.ink, m.style.bold), meter("build-up", m.build), meter("swell", m.swell, v.muted),
+      row("drops", m.drop.count ? `${m.drop.count}, last ${m.drop.since.toFixed(0)}s ago` : "none yet"),
+    ]],
+    ["Track", [
+      row("title", v.track.title || "unknown"), row("genre", v.track.genre || "none given"),
+      row("style", source ? `${name}, ${source}` : name, v.accent),
+      row("expects", `around ${m.style.bpm.toFixed(0)} BPM`),
+    ]],
+    ["Notes", [[44, (w) => {
+      ["C", "", "D", "", "E", "F", "", "G", "", "A", "", "B"].forEach((n, i) => {
+        const x = clamp(m.notes[i]);
+        g.fillStyle = n ? v.ink : v.muted; g.fillRect((i * w) / 12, 30 - 28 * x, w / 12 - 3, 28 * x + 1);
+        text(n, (i * w) / 12 + 2, 42, v.muted);
+      });
+    }]]],
+    ["Log", news.slice(-6).reverse().map(([t, s]) => row(`${(now - t).toFixed(0)}s ago`, s))],
+  ];
+
+  // Cards fill columns from the left, and shrink together until they fit.
+  const high = ([, rows]) => 24 + rows.reduce((s, [h]) => s + h, 0) + 10;
+  let scale = 1, places;
+  for (; scale > 0.3; scale -= 0.04) {
+    const w = v.w / scale - 12, h = v.h / scale - 12, columns = Math.max(1, Math.floor(w / 220)), wide = Math.min(340, w / columns);
+    let x = 0, y = 0;
+    places = [];
+    for (const card of cards) {
+      if (y && y + high(card) > h) { x++; y = 0; }
+      places.push([12 + x * wide, 12 + y, wide - 12]);
+      y += high(card);
+    }
+    if (x < columns && y <= h) break;
+  }
+  g.scale(scale, scale);
+  g.font = "11px system-ui, sans-serif";
+  cards.forEach(([title, rows], i) => {
+    const [x, y, w] = places[i];
+    g.save();
+    g.translate(x, y);
+    g.font = "600 12px system-ui, sans-serif";
+    text(title, 0, 12);
+    g.font = "11px system-ui, sans-serif";
+    g.translate(0, 22);
+    for (const [h, paint] of rows) { paint(w); g.translate(0, h); }
+    g.restore();
+  });
+}
+
+/** The debug view needs a canvas of its own: the real one belongs to the graphics card. */
+function debugOver(v, m) {
+  const c = (kit.paper ??= new OffscreenCanvas(1, 1)), g = c.getContext("2d"), s = stage;
+  if (c.width !== v.canvas.width || c.height !== v.canvas.height) { c.width = v.canvas.width; c.height = v.canvas.height; }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, c.width, c.height);
+  g.globalAlpha = 0.8; g.fillStyle = v.paper; g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1;
+  g.scale(v.dpr, v.dpr);
+  g.save(); debug(v, m, g); g.restore();
+  g.font = "11px system-ui, sans-serif"; g.textAlign = "right"; g.fillStyle = v.ink;
+  g.fillText(`${s.scene} for ${s.since} beats, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers`, v.w - 12, v.h - 10);
+  if (!kit.sheet) { kit.sheet = program(SHEET); kit.image = gl.createTexture(); }
+  gl.bindTexture(gl.TEXTURE_2D, kit.image);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+  gl.viewport(0, 0, c.width, c.height);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(kit.sheet.p);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.BLEND);
+}
+
+// draw runs for every frame.
+function draw(v) {
+  if (!gl) {
+    gl = v.canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance" });
+    if (!gl) throw new Error("This visualiser needs WebGL 2, which this browser or graphics card doesn't offer");
+    v.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); lost = true; });
+    v.canvas.addEventListener("webglcontextrestored", () => { lost = false; kit = null; });
+  }
+  const m = hear(v); // keeps listening, whatever happens to the picture
+  if (lost) return;
+  kit ??= { show: program(SHADER) };
+  show(v, m);
+  if (DEBUG) debugOver(v, m);
+}

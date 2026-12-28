@@ -1,0 +1,4 @@
+node_modules/
+dist/*
+!dist/catwalk.js
+!dist/music-brain.js
