@@ -888,6 +888,7 @@ function debug(v, m, g) {
   g.font = "11px system-ui, sans-serif";
   cards.forEach(([title, rows], i) => {
     const [x, y, w] = places[i];
+    if (v.card) { g.fillStyle = v.card; g.fillRect(x - 7, y - 6, w + 9, high(cards[i]) - 3); }
     g.save();
     g.translate(x, y);
     g.font = "600 12px system-ui, sans-serif";

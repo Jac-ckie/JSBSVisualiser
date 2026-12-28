@@ -1,19 +1,23 @@
-// CATWALK: a mirror catwalk hovering over haze, with rows of neon lights that spin and close in on the beat.
-// A director follows the song: it changes the scene, the camera and how far each layer is turned from the next.
+// CATWALK: a catwalk hovering over a void, with rows of neon lights that spin and close in on the beat.
+// A director follows the song: it changes the scene, the floor, the ground, the camera and how far each layer is
+// turned from the next.
 
 // --- Show ---
-const SCENE = "auto"; // Scene: auto = Change with the music, square = Squares, chevron = Chevrons
-const STAY = 32; // Beats before changing scene, 16 to 128, if SCENE is auto | A drop can change it sooner.
+const SCENE = "auto"; // Scene: auto = Change with the music, square = Squares, chevron = Chevrons, bracket = Brackets
+const FLOOR = "auto"; // Catwalk: auto = Change with the music, mirror = Mirror, water = Water, glass = Glass, solid = Solid
+const GROUND = "auto"; // Below it: auto = Change with the music, haze = Haze, sea = Water, empty = Nothing
 const CAMERA = "auto"; // Camera: auto = Change with the music, centre = Centre, low = Low, high = High, left = Tilted left, right = Tilted right, side = From the side
-// --- Shapes ---
-const OPENING = 120; // Chevron angle, 60 to 170 | How wide the V opens, in degrees. 90 is a square corner.
-const FLEX = 20; // Bend with the music, 0 to 45 | How many degrees the V folds on a big beat.
+const PACE = 50; // How often it changes, 0 to 100 | 0 is rarely, 100 is all the time. A drop always may.
+// --- Movement ---
+const SPIN = 50; // Spin, 0 to 100 | 0 stands still, 100 is twice as fast as normal.
+const CLOSE = 65; // Close in on the beat, 0 to 100 | 0 stays open, 100 closes as far as the catwalk allows.
+const TRAVEL = 50; // Forward speed, 0 to 100 | 0 stands still, 100 is twice as fast as normal.
 const TWIST = "auto"; // Turn between layers: auto = Follow the music, line = In line, spiral = Spiral, quarter = Quarter turns, opposite = Opposite, own = Choose
-const TWISTBY = 30; // Degrees between layers, -180 to 180, if TWIST is own
-const SPIN = 1; // Spin, 0 to 3
-const CLOSE = 1; // How far they close on the beat, 0 to 1.5
-const THICK = 1; // Line thickness, 0.4 to 2.5
-const TRAVEL = 1; // Forward speed, 0 to 3
+const TWISTBY = 30; // How far, 0 to 180, if TWIST is own | In degrees: 0 is in line, 180 is opposite.
+// --- Shapes ---
+const OPENING = 120; // Chevron angle, 60 to 170 | In degrees: 60 is sharp, 170 is almost flat.
+const FLEX = 45; // Bend with the music, 0 to 100 | 0 is stiff, 100 folds a lot on a big beat.
+const THICK = 25; // Line thickness, 0 to 100 | 0 is hair-thin, 100 is chunky.
 const BLOCKS = "both"; // Solid parts: both = Behind the lights, and a hall, lights = Only behind the lights, hall = Only the hall, none = None
 // --- Colours ---
 const COLOURS = "cover"; // Colours: cover = Album cover, shuffle = New pair with every song, theme = Player's colour, own = Choose | Without a cover it uses a pair.
@@ -21,13 +25,13 @@ const FIRST = "#ff3b6b"; // First colour, if COLOURS is own
 const SECOND = "#38c6ff"; // Second colour, if COLOURS is own
 const SWAP = true; // Swap colours when the beat drops
 // --- Light ---
-const GLOW = 1; // Glow, 0 to 2
-const MIRROR = 0.8; // Reflections, 0 to 1
-const HAZE = 0.6; // Haze below, 0 to 1
-const FLASH = 0.5; // Flash strength, 0 to 1 | Turn down if flashing lights bother you.
+const GLOW = 50; // Glow, 0 to 100 | 0 is bare lines, 100 is very hazy.
+const MIRROR = 80; // Reflections, 0 to 100 | 0 is none, 100 is a perfect mirror.
+const HAZE = 60; // Haze, 0 to 100 | 0 is clear, 100 is thick.
+const FLASH = 50; // Flash on a drop, 0 to 100 | 0 is none. Turn it down if flashing lights bother you.
 // --- Listening ---
 //GENRE
 // --- Advanced ---
-const QUALITY = "balanced"; // Quality: sharp = Sharpest, balanced = Balanced, light = Lightest | Pick Lightest if it stutters.
+const QUALITY = "auto"; // Quality: auto = As sharp as runs smoothly, sharp = Sharpest, balanced = Balanced, light = Lightest
 const DEBUG = false; // Debug view | Shows what it hears and what the director chose.
 const HISTORY = 8; // Seconds of history, 4 to 20, if DEBUG

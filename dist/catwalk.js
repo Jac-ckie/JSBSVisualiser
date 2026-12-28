@@ -1,19 +1,23 @@
-// CATWALK: a mirror catwalk hovering over haze, with rows of neon lights that spin and close in on the beat.
-// A director follows the song: it changes the scene, the camera and how far each layer is turned from the next.
+// CATWALK: a catwalk hovering over a void, with rows of neon lights that spin and close in on the beat.
+// A director follows the song: it changes the scene, the floor, the ground, the camera and how far each layer is
+// turned from the next.
 
 // --- Show ---
-const SCENE = "auto"; // Scene: auto = Change with the music, square = Squares, chevron = Chevrons
-const STAY = 32; // Beats before changing scene, 16 to 128, if SCENE is auto | A drop can change it sooner.
+const SCENE = "auto"; // Scene: auto = Change with the music, square = Squares, chevron = Chevrons, bracket = Brackets
+const FLOOR = "auto"; // Catwalk: auto = Change with the music, mirror = Mirror, water = Water, glass = Glass, solid = Solid
+const GROUND = "auto"; // Below it: auto = Change with the music, haze = Haze, sea = Water, empty = Nothing
 const CAMERA = "auto"; // Camera: auto = Change with the music, centre = Centre, low = Low, high = High, left = Tilted left, right = Tilted right, side = From the side
-// --- Shapes ---
-const OPENING = 120; // Chevron angle, 60 to 170 | How wide the V opens, in degrees. 90 is a square corner.
-const FLEX = 20; // Bend with the music, 0 to 45 | How many degrees the V folds on a big beat.
+const PACE = 50; // How often it changes, 0 to 100 | 0 is rarely, 100 is all the time. A drop always may.
+// --- Movement ---
+const SPIN = 50; // Spin, 0 to 100 | 0 stands still, 100 is twice as fast as normal.
+const CLOSE = 65; // Close in on the beat, 0 to 100 | 0 stays open, 100 closes as far as the catwalk allows.
+const TRAVEL = 50; // Forward speed, 0 to 100 | 0 stands still, 100 is twice as fast as normal.
 const TWIST = "auto"; // Turn between layers: auto = Follow the music, line = In line, spiral = Spiral, quarter = Quarter turns, opposite = Opposite, own = Choose
-const TWISTBY = 30; // Degrees between layers, -180 to 180, if TWIST is own
-const SPIN = 1; // Spin, 0 to 3
-const CLOSE = 1; // How far they close on the beat, 0 to 1.5
-const THICK = 1; // Line thickness, 0.4 to 2.5
-const TRAVEL = 1; // Forward speed, 0 to 3
+const TWISTBY = 30; // How far, 0 to 180, if TWIST is own | In degrees: 0 is in line, 180 is opposite.
+// --- Shapes ---
+const OPENING = 120; // Chevron angle, 60 to 170 | In degrees: 60 is sharp, 170 is almost flat.
+const FLEX = 45; // Bend with the music, 0 to 100 | 0 is stiff, 100 folds a lot on a big beat.
+const THICK = 25; // Line thickness, 0 to 100 | 0 is hair-thin, 100 is chunky.
 const BLOCKS = "both"; // Solid parts: both = Behind the lights, and a hall, lights = Only behind the lights, hall = Only the hall, none = None
 // --- Colours ---
 const COLOURS = "cover"; // Colours: cover = Album cover, shuffle = New pair with every song, theme = Player's colour, own = Choose | Without a cover it uses a pair.
@@ -21,14 +25,14 @@ const FIRST = "#ff3b6b"; // First colour, if COLOURS is own
 const SECOND = "#38c6ff"; // Second colour, if COLOURS is own
 const SWAP = true; // Swap colours when the beat drops
 // --- Light ---
-const GLOW = 1; // Glow, 0 to 2
-const MIRROR = 0.8; // Reflections, 0 to 1
-const HAZE = 0.6; // Haze below, 0 to 1
-const FLASH = 0.5; // Flash strength, 0 to 1 | Turn down if flashing lights bother you.
+const GLOW = 50; // Glow, 0 to 100 | 0 is bare lines, 100 is very hazy.
+const MIRROR = 80; // Reflections, 0 to 100 | 0 is none, 100 is a perfect mirror.
+const HAZE = 60; // Haze, 0 to 100 | 0 is clear, 100 is thick.
+const FLASH = 50; // Flash on a drop, 0 to 100 | 0 is none. Turn it down if flashing lights bother you.
 // --- Listening ---
 const GENRE = "auto"; // Expect: auto = The track's genre, off = Anything, house = House and dance, techno = Techno, trance = Trance, dnb = Drum and bass, bass = Dubstep and trap, synth = Synthwave and electro, pop = Pop, hiphop = Hip-hop, rnb = R&B and soul, funk = Funk and disco, rock = Rock, punk = Punk, metal = Metal, latin = Latin and Afro, reggae = Reggae and dub, lofi = Lo-fi and downtempo, acoustic = Folk and country and blues, jazz = Jazz, classical = Classical, cinema = Soundtracks, ambient = Ambient | Without a genre in the track, it goes by how the music sounds.
 // --- Advanced ---
-const QUALITY = "balanced"; // Quality: sharp = Sharpest, balanced = Balanced, light = Lightest | Pick Lightest if it stutters.
+const QUALITY = "auto"; // Quality: auto = As sharp as runs smoothly, sharp = Sharpest, balanced = Balanced, light = Lightest
 const DEBUG = false; // Debug view | Shows what it hears and what the director chose.
 const HISTORY = 8; // Seconds of history, 4 to 20, if DEBUG
 
@@ -806,18 +810,25 @@ function understand(v, s, events) {
 }
 
 // ---- The show: numbers ----
-const LAYERS = 14, GAP = 2.2, WIDE = 0.8, MIDDLE = 0.5, TAU = Math.PI * 2; // everything turns around a point just above the catwalk
-const CLEAR = Math.hypot(WIDE, MIDDLE + 0.06) + 0.08; // from there past the catwalk's corners: nothing comes closer
+// With let, because the box turns every const with a plain value into a setting.
+let LAYERS = 14, GAP = 2.2, WIDE = 0.8, MIDDLE = 0.5, TAU = Math.PI * 2; // everything turns around a point just above the catwalk
+let CLEAR = Math.hypot(WIDE, MIDDLE + 0.06) + 0.08; // from there past the catwalk's corners: nothing comes closer
 const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
 const mix = (a, b, t) => a + (b - a) * t;
 const blend = (a, b, t) => a.map((x, i) => mix(x, b[i], t));
+const smooth = (x) => { const k = clamp(x); return k * k * (3 - 2 * k); };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
+// The settings, from what the sliders say to what the show needs.
+const set = () => ({ spin: SPIN / 50, close: CLOSE / 65, travel: TRAVEL / 50, flex: FLEX * 0.45, thick: 0.4 + THICK * 0.024, glow: GLOW / 50, mirror: MIRROR / 100, haze: HAZE / 100, flash: FLASH / 100, stay: Math.round((128 * 0.0625 ** (PACE / 100)) / 4) * 4 });
+const floors = ["mirror", "water", "glass", "solid"], grounds = ["haze", "sea", "empty"];
 // A scene is a shape (its number in the shader), its size open and closed, after how many degrees it looks the same
 // again, how far a beat turns it, and how far apart the layers can be turned in each part of a song.
 const scenes = {
-  square: { shape: 0, open: 2, shut: 1.05, same: 90, notch: 22.5, drift: 5, calm: [0], groove: [8, 12, -10, 6, -15], build: [8, 45], drop: [45, 22.5, 30, -22.5] },
-  chevron: { shape: 1, open: 2.35, shut: 1.2, same: 360, notch: 22.5, drift: 14, calm: [0], groove: [30, -30, 45, 60, -72, 20], build: [30, 180], drop: [180, 90, 120, -60] },
+  square: { shape: 0, open: 2, shut: 1.05, same: 90, notch: 22.5, drift: 5, calm: [0], groove: [8, 12, -10, 6, -15], build: [8, 45], drop: [45, 22.5, 30, -22.5], spiral: 8 },
+  chevron: { shape: 1, open: 2.35, shut: 1.2, same: 360, notch: 22.5, drift: 14, calm: [0], groove: [30, -30, 45, 60, -72, 20], build: [30, 180], drop: [180, 90, 120, -60], spiral: 30 },
+  // These don't spin. They slide in and out, and on a big beat they turn 45 degrees and slam shut into a diamond.
+  bracket: { shape: 2, open: 1.3, shut: 1.08, same: 180, notch: 0, drift: 3, calm: [0], groove: [0, 90, 0, 12], build: [0, 90], drop: [90, 0, 45, 0], spiral: 12, slam: 45, gap: 1.1 },
 };
 // x, height, turned, tipped, rolled
 const shots = { centre: [0, 1.15, 0, -0.05, 0], low: [0, 0.4, 0, 0.03, 0], high: [0, 1.42, 0, -0.12, 0], left: [-0.5, 0.95, 0.06, -0.02, 0.22], right: [0.5, 0.95, -0.06, -0.02, -0.22], side: [-0.75, 1.2, 0.15, -0.05, -0.07] };
@@ -868,22 +879,32 @@ function colours(v, m, s) {
 // ---- The show: the director ----
 let stage = null;
 function opening() {
-  return { layers: [], travel: 0, base: 0, spin: 0, way: 1, pos: 0, id: 0, scene: null, since: 0, next: false, shot: "centre", shotBeats: 0, cam: [...shots.centre], twist: 0, wish: 0, past: [], pick: 0, held: 0,
+  return { layers: [], travel: 0, base: 0, spin: 0, way: 1, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre], twist: 0, wish: 0, past: [], pick: 0, held: 0,
     sure: 0, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "" };
 }
 const another = (list, not, chance) => { const rest = list.filter((x) => x !== not); return rest[Math.floor(chance * rest.length)] ?? not; };
 /** How far each layer should be turned from the one in front, in degrees. */
 function twistFor(m, s, scene) {
-  const fixed = { line: 0, spiral: scene.groove[0], quarter: scene.same / 4, opposite: scene.same / 2, own: TWISTBY }[TWIST];
+  const fixed = { line: 0, spiral: scene.spiral, quarter: scene.shape ? 90 : 22.5, opposite: scene.shape ? 180 : 45, own: TWISTBY }[TWIST];
   if (fixed !== undefined) return fixed;
   const of = (list) => list[s.pick % list.length], drift = (s.energy - 0.5) * scene.drift;
   if (m.section === "drop") return of(scene.drop); // the first is opposite: that's what a drop lands on
-  if (m.build > 0.15) return mix(scene.build[0], scene.build[1] * 0.9, m.build); // winds up
+  if (s.wind > 0.15) return mix(scene.build[0], scene.build[1] * 0.9, s.wind); // winds up
   if (m.section === "groove") return of(scene.groove) + drift;
-  return of(scene.calm) + (m.swell - 0.4) * scene.drift * 0.8;
+  return of(scene.calm) + (s.breath - 0.4) * scene.drift * 0.8;
 }
 function direct(v, m, s) {
-  const dt = Math.min(v.dt, 0.1), dropped = m.drop.hit > 0, song = trackNow.split("\n").slice(0, 3).join("\n");
+  // Frames come at slightly uneven moments and the listener moves in steps of 1/100 s. Followed to the letter, that
+  // looks like stutter. So everything here moves with a steady clock that is only gently pulled towards the music.
+  s.step += (Math.min(v.dt, 0.1) - s.step) * 0.08;
+  const o = (s.set = set()), dt = Math.abs(v.dt - s.step) < s.step * 0.45 ? s.step : Math.min(v.dt, 0.1), heard = m.beat.count + m.beat.phase;
+  s.time += dt;
+  if (s.clock === null || Math.abs(heard - s.clock) > 0.75) s.clock = heard;
+  else if (v.playing) s.clock += Math.max(0, dt / m.beat.period + (heard - s.clock) * ease(4, dt));
+  s.bar = m.bar.beat - Math.floor(heard);
+  s.hit += (m.kick.pulse * s.punch - s.hit) * ease(16, dt); s.snap += (m.snare.pulse * s.punch - s.snap) * ease(12, dt);
+  s.breath += (m.swell - s.breath) * ease(0.8, dt); s.wind += (m.build - s.wind) * ease(m.build < s.wind ? 6 : 1.5, dt);
+  const dropped = m.drop.hit > 0, song = trackNow.split("\n").slice(0, 3).join("\n");
   s.sure += (clamp((m.beat.bpm ? m.beat.sure : 0) * 2.5) - s.sure) * ease(1.5, dt);
   s.energy += (m.energy - s.energy) * ease(1.2, dt);
   const loud = { silent: 0, calm: 0.25, breakdown: 0.3, groove: 0.75, build: 0.55, drop: 1 }[m.section] ?? 0.6;
@@ -894,11 +915,24 @@ function direct(v, m, s) {
   if (song !== s.song) { if (s.song !== null) s.next = true; s.song = song; s.pick = 0; s.swapped = false; }
   if (m.section !== s.section) { if (s.section && s.since >= 16 && m.section !== "silent" && m.section !== "build") s.next = true; s.section = m.section; s.pick = s.held = 0; }
   else if (m.beat.on && ++s.held % 16 === 0) s.pick++;
-  if (s.since >= STAY) s.next = true;
-  const names = Object.keys(scenes);
+  if (s.since >= o.stay) s.next = true;
+  const names = Object.keys(scenes), before = s.scene;
   s.scene ??= names[Math.floor(m.random(1) * names.length)];
   if (SCENE !== "auto") { if (s.scene !== SCENE) { s.scene = SCENE; s.since = 0; } s.next = false; }
-  else if (dropped ? s.since >= 8 : s.next && m.bar.on && (m.build < 0.15 || s.since > STAY * 2)) { s.scene = another(names, s.scene, m.random(m.bar.count + 20)); s.since = 0; s.next = false; }
+  else if (dropped ? s.since >= 8 : s.next && m.bar.on && (m.build < 0.15 || s.since > o.stay * 2)) { s.scene = another(names, s.scene, m.random(m.bar.count + 20)); s.since = 0; s.next = false; }
+  // The floor changes along with the scene, running down the catwalk. What's below changes every other time.
+  s.floorAt += dt;
+  const changed = before !== null && before !== s.scene, moment = m.bar.count + (dropped ? 7 : 0);
+  if (changed) s.changes = (s.changes || 0) + 1;
+  // With one scene locked, the floors keep their own time.
+  const turn = changed || dropped || (SCENE !== "auto" && m.bar.on && m.build < 0.15 && ++s.floorBars >= o.stay / 4);
+  const floor = FLOOR !== "auto" ? FLOOR : turn ? another(floors, s.floor, m.random(moment + 80)) : s.floor;
+  if (floor !== s.floor) { s.floorWas = s.floor; s.floor = floor; s.floorAt = 0; }
+  if (turn) s.floorBars = 0;
+  if (GROUND !== "auto") s.ground = GROUND; else if (turn && (dropped || (s.turns = (s.turns || 0) + 1) % 2 === 0)) s.ground = another(grounds, s.ground, m.random(moment + 120));
+  s.fog += ((s.ground === "haze" ? 1 : s.ground === "sea" ? 0.25 : 0) - s.fog) * ease(dropped ? 100 : 1.2, dt);
+  s.sea += ((s.ground === "sea" ? 1 : 0) - s.sea) * ease(dropped ? 100 : 1.2, dt);
+
   const scene = scenes[s.scene];
   if (dropped) { s.burst = 1; s.flash = m.drop.hit; s.way = -s.way; if (SWAP) s.swapped = !s.swapped; }
   s.burst *= Math.exp(-dt * 2.2); s.flash *= Math.exp(-dt * 6);
@@ -910,24 +944,24 @@ function direct(v, m, s) {
   s.cam = blend(s.cam, shots[s.shot], cut ? 1 : ease(1.1, dt));
 
   // Spin: a notch on every beat and a glide in between, or only the glide while the beat isn't clear.
-  const pos = m.beat.count + m.beat.phase, whole = Math.floor(pos), part = pos - whole;
-  const step = clamp(pos - s.pos, 0, 1), notch = whole + mix(part, 1 - (1 - Math.min(1, part * 2.2)) ** 4, 0.75);
+  const pos = s.clock, whole = Math.floor(pos), part = pos - whole;
+  const step = clamp(pos - s.pos, 0, 1), notch = whole + mix(part, smooth(part / 0.55), 0.75);
   const turned = pos >= s.pos && s.notch !== undefined ? clamp(notch - s.notch, 0, 1.5) : 0;
   s.pos = pos; s.notch = notch;
-  s.spin += (s.way * SPIN * scene.notch * mix(step * 0.5, turned, s.sure) * (0.35 + 0.65 * s.punch) * TAU) / 360;
+  s.spin += (s.way * o.spin * scene.notch * mix(step * 0.5, turned, s.sure) * (0.35 + 0.65 * s.punch) * TAU) / 360;
 
   // The row glides towards you. Layers that have passed come back at the far end.
-  s.travel += (TRAVEL * dt * (0.12 + 0.75 * s.energy) * (1 + 0.8 * s.burst)) / (m.beat.period * 4);
+  s.travel += (o.travel * dt * (0.12 + 0.75 * s.energy) * (1 + 0.8 * s.burst)) / (m.beat.period * 4);
   s.wish = twistFor(m, s, scene);
-  s.past.unshift([v.t, s.wish]);
-  while (s.past.length > 400 || v.t - s.past[s.past.length - 1][0] > 3) s.past.pop();
+  s.past.unshift([s.time, s.wish]);
+  while (s.past.length > 400 || s.time - s.past[s.past.length - 1][0] > 3) s.past.pop();
   const made = () => ({ id: s.id++, turn: null, kind: s.scene, grow: 1 });
   while (s.layers.length < LAYERS) s.layers.push(made());
   while (s.travel >= 1) { s.travel--; s.layers.shift(); s.base += s.wish; s.layers.push(made()); }
   s.base %= 360;
 
-  if (m.kick.hit) s.kicks.unshift({ at: v.t, power: m.kick.hit * (0.4 + 0.6 * s.punch) });
-  while (s.kicks.length > 6 || (s.kicks.length && v.t - s.kicks[s.kicks.length - 1].at > 2.5)) s.kicks.pop();
+  if (m.kick.hit) s.kicks.unshift({ at: s.time, power: m.kick.hit * (0.4 + 0.6 * s.punch) });
+  while (s.kicks.length > 6 || (s.kicks.length && s.time - s.kicks[s.kicks.length - 1].at > 2.5)) s.kicks.pop();
 
   const wanted = colours(v, m, s), k = dropped || !s.one ? 1 : ease(1.6, dt);
   s.one = s.one ? blend(s.one, wanted[0], k) : wanted[0]; s.two = s.two ? blend(s.two, wanted[1], k) : wanted[1];
@@ -936,9 +970,15 @@ function direct(v, m, s) {
   s.layers.forEach((layer, i) => place(v, m, s, layer, i, dt, dropped));
 }
 /** 1 when shut, 0 when open. Closes just before the beat, so it lands on it, then lets go. */
-function squeeze(m, at) { // at: beats ago
-  const pos = m.bar.beat + m.beat.phase - at, n = Math.floor(pos), f = pos - n, big = (k) => (((k % 4) + 4) % 4 === 0 ? 1 : 0.4);
-  return Math.max(big(n) * Math.exp(-f * 3.2), f > 0.84 ? big(n + 1) * ((f - 0.84) / 0.16) ** 2 : 0);
+function squeeze(s, at) { // at: beats ago
+  const pos = s.clock + s.bar - at, n = Math.floor(pos), f = pos - n, big = (k) => (((k % 4) + 4) % 4 === 0 ? 1 : 0.4);
+  return Math.max(big(n) * Math.exp(-f * 3.2), f > 0.76 ? big(n + 1) * ((f - 0.76) / 0.24) ** 2 : 0);
+}
+/** Like squeeze, but only on big beats: shuts just before, stays shut for a moment, and opens again. */
+function slam(s, at) {
+  const pos = s.clock + s.bar - at, n = Math.floor(pos), f = pos - n, every = s.punch > 0.85 ? 2 : 4, big = (k) => ((k % every) + every) % every === 0;
+  const held = (x) => 1 - smooth((x - 0.45) / 0.8); // x: beats since it shut
+  return Math.max(big(n) ? held(f) : big(n - 1) ? held(f + 1) : 0, big(n + 1) && f > 0.76 ? ((f - 0.76) / 0.24) ** 2 : 0);
 }
 const wave = (age, i, speed) => { const d = (age * speed - i) / 1.1; return Math.exp(-d * d); }; // light running down the row
 function place(v, m, s, layer, i, dt, dropped) {
@@ -948,20 +988,22 @@ function place(v, m, s, layer, i, dt, dropped) {
     else if (s.since + m.beat.phase > i * 0.14 && (layer.grow -= dt * 6) <= 0) { layer.kind = s.scene; layer.turn = null; layer.grow = 0; }
   } else layer.grow = Math.min(1, layer.grow + dt * 5);
   const scene = scenes[layer.kind], late = i * 0.09 * m.beat.period;
-  const wish = (s.past.find(([t]) => v.t - t >= late) || s.past[s.past.length - 1])[1], goal = s.base + i * wish;
+  const wish = (s.past.find(([t]) => s.time - t >= late) || s.past[s.past.length - 1])[1], goal = s.base + i * wish;
   if (layer.turn === null) layer.turn = goal;
   let off = (goal - layer.turn) % scene.same; // the short way round
   if (off > scene.same / 2 + 0.01) off -= scene.same; else if (off < -scene.same / 2 - 0.01) off += scene.same;
   layer.turn += off * ease(dropped ? 9 : 5, dt);
-  const kick = s.kicks.reduce((sum, k) => Math.max(sum, k.power * wave(v.t - k.at, i, 16)), 0);
-  const beat = squeeze(m, i * 0.09) * s.punch, loose = 0.25 * m.swell + 0.5 * m.kick.pulse * s.punch;
-  const shut = clamp(CLOSE * Math.max(mix(loose, beat, s.sure), 0.35 * m.build), 0, 1.25);
+  const kick = s.kicks.reduce((sum, k) => Math.max(sum, k.power * wave(s.time - k.at, i, 16)), 0);
+  const beat = squeeze(s, i * 0.09) * s.punch, loose = 0.25 * s.breath + 0.5 * s.hit;
+  const hard = scene.slam ? slam(s, i * 0.09) * s.sure * smooth((s.punch - 0.3) / 0.25) : 0; // calm parts only slide
+  const shut = hard > 0 && s.set.close > 0 ? Math.max(hard, 0.5 * beat) : clamp((scene.slam ? 0.6 : 1) * s.set.close * Math.max(mix(loose, beat, s.sure), 0.35 * s.wind), 0, 1.25);
   layer.shut = shut;
   layer.z = (i + 1 - s.travel) * GAP + 0.4;
-  layer.angle = ((layer.turn + (layer.id % 2 ? 1 : -1) * m.snare.pulse * s.punch * scene.same * 0.025) * TAU) / 360 + s.spin + (scene.shape ? TAU / 4 : 0);
-  layer.half = (clamp(OPENING - FLEX * Math.min(1, shut), 30, 175) * TAU) / 720;
+  layer.angle = ((layer.turn + (layer.id % 2 ? 1 : -1) * s.snap * scene.same * 0.02) * TAU) / 360 + (scene.slam ? 0 : s.spin) + (scene.shape === 1 ? TAU / 4 : 0) + ((scene.slam || 0) * hard * s.way * TAU) / 360;
+  layer.gap = scene.gap ? scene.gap * (1 - Math.min(1, shut)) + 1.2 * s.burst * (1 - i / LAYERS) : 0;
+  layer.half = (clamp(OPENING - s.set.flex * Math.min(1, shut), 30, 175) * TAU) / 720;
   // Never into the catwalk, and out of the way of the camera.
-  const least = (CLEAR + 0.032 * THICK) / (scene.shape ? Math.sin(layer.half) : 1);
+  const least = (CLEAR + 0.032 * s.set.thick) / (scene.shape === 1 ? Math.sin(layer.half) : 1);
   layer.size = Math.max(least, mix(1.9, 0, clamp((layer.z - 1) / 3)), mix(scene.open, scene.shut, shut) * (1 + 0.45 * s.burst * (1 - i / LAYERS)) * (1.3 - 0.3 * layer.grow));
   layer.there = clamp((LAYERS - i - 1 + s.travel) / 1.5);
   layer.light = layer.grow * (0.42 + 0.3 * s.energy + 1.1 * kick + 0.5 * beat * s.sure + 0.8 * s.burst) * (v.playing ? 1 : 0.5) * clamp((layer.z - 0.8) / 2) * clamp((LAYERS + 0.4 - i - 1 + s.travel) / 2);
@@ -969,13 +1011,14 @@ function place(v, m, s, layer, i, dt, dropped) {
 }
 
 // ---- The show: drawing ----
-const SHADER = `#version 300 es
+let SHADER = `#version 300 es
 precision highp float;
 #define N ${LAYERS}
-uniform vec2 size; uniform vec3 eye; uniform mat3 turn; uniform float zoom, time, travel, thick, glow, mirror, haze, flash, energy;
+uniform vec2 size; uniform vec3 eye; uniform mat3 turn; uniform float zoom, time, travel, thick, glow, mirror, haze, flash, energy, sea, front;
+uniform vec2 kinds;     // the catwalk's floor, and the one it had: 0 mirror, 1 water, 2 glass, 3 solid. The new one reaches up to front
 uniform vec4 layer[N];  // z, cos, sin, size
 uniform vec4 light[N];  // colour, white
-uniform vec4 form[N];   // shape, direction of an arm, a number of its own
+uniform vec4 form[N];   // shape, direction of an arm or the gap between brackets, a number of its own
 uniform float there[N]; // 0 while it fades in, far away
 uniform vec2 blocks;    // around the lights, the hall
 uniform vec3 one, two;
@@ -989,18 +1032,23 @@ float cloud(vec2 p) { return 0.55 * noise(p) + 0.3 * noise(p * 2.1 + 7.0) + 0.15
 
 float outline(vec2 p, float s, vec4 f) {
   if (f.x < 0.5) { vec2 q = abs(p) - s; return abs(length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)); }
+  if (f.x > 1.5) { // one bracket, the other is its mirror image
+    p = abs(p); p.x -= f.y;
+    return min(length(p - vec2(s, min(p.y, s))), length(p - vec2(clamp(p.x, 0.0, s), s)));
+  }
   p.y = abs(p.y); p.x -= s; // the tip points outwards, the arms reach back
   return length(p - f.yz * clamp(dot(p, f.yz), 0.0, 1.45 * s));
 }
 // A neon tube: a hot core that never gets thinner than a pixel, and its glow.
-vec3 tube(float d, float w, float soft, vec4 l) {
+vec3 tube(float d, float w, float soft, vec4 l, float air) { // air: how much of the glow
   float r = max(w, soft * 0.6), core = smoothstep(r + soft, r - soft, d) * w / r;
-  float halo = glow * (0.36 * exp(-d * 10.0) + 0.06 * exp(-d * 2.6));
+  float halo = air * glow * (0.36 * exp(-d * 10.0) + 0.042 * exp(-d * 2.6));
   return l.rgb * (core * 2.4 + halo * 1.6) + vec3(core * (0.12 + 0.9 * l.a) * dot(l.rgb, vec3(0.5)));
 }
 float box(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
 // The solid piece that carries a light, seen from the front: it lies behind the tube and along its outside, so it
-// stays clear of the catwalk too. A chevron's is one V that bends along, a square's is two halves, each an L.
+// stays clear of the catwalk too. A chevron's is one V that bends along, a square's is two halves, each an L, and
+// every bracket has its own.
 const float BACK = 0.36;
 float housing(vec2 p, float s, vec4 f) {
   float mid = (BACK - 0.055) * 0.5, thin = (BACK + 0.055) * 0.5;
@@ -1008,6 +1056,7 @@ float housing(vec2 p, float s, vec4 f) {
     vec2 q = abs(p) - s;
     return max(abs(max(q.x, q.y) - mid) - thin, 0.018 - abs(p.x + p.y) * 0.7071);
   }
+  if (f.x > 1.5) { p = abs(p); p.x -= f.y; return max(abs(max(p.x, p.y) - s - mid) - thin, 0.012 - p.x); }
   p.y = abs(p.y); p.x -= s;
   vec2 u = vec2(dot(p, f.yz), dot(p, vec2(f.z, -f.y))); // along the arm, and outwards
   return box(u - vec2(0.725 * s - 2.0, mid), vec2(0.725 * s + 2.0, thin)); // too long at the tip, where the halves meet
@@ -1037,6 +1086,19 @@ void main() {
   float deck = ray.y < -1e-4 ? -eye.y / ray.y : 1e9; // where the ray meets the catwalk's height
   vec3 hit = eye + ray * deck;
   bool on = deck < 1e8 && abs(hit.x) < WIDE;
+  float kind = hit.z < front ? kinds.x : kinds.y;
+  bool glass = on && kind > 1.5 && kind < 2.5, water = on && kind > 0.5 && kind < 1.5, solid_ = on && kind > 2.5;
+  // Below the catwalk there can be water too. That makes two mirrors, and a ray meets one of them at most.
+  bool low = !on && sea > 0.01 && ray.y < -0.004;
+  float turnAt = on ? deck : low ? -(eye.y + 4.2) / ray.y : 1e9;
+  vec3 at0 = eye + ray * turnAt, to2 = vec3(ray.x, -ray.y, ray.z);
+  if (water || low) { // waves tilt the mirror, and every kick sends rings down the catwalk
+    vec2 w = at0.xz + vec2(0.0, travel);
+    vec2 tilt = vec2(sin(w.x * 5.0 + 1.7 * sin(w.y * 1.9 + time) + time * 1.3) + 0.6 * sin(w.x * 11.0 - w.y * 3.0 - time * 1.9), sin(w.y * 4.3 + 1.3 * sin(w.x * 2.7 - time * 0.8) - time * 1.6) + 0.6 * sin(w.y * 9.7 + w.x * 4.0 + time * 2.3)) * (low ? 0.018 : 0.009);
+    if (water) for (int i = 0; i < 6; i++) { float d = length(vec2(at0.x, at0.z - 3.0)) - kicks[i].x * 7.0; tilt += 0.09 * kicks[i].y * sin(d * 9.0) * exp(-d * d * 2.5 - kicks[i].x * 1.2); }
+    to2.xy += tilt * min(1.0, 6.0 / turnAt); to2.y = max(to2.y, 0.002);
+  }
+  vec3 from2 = at0 - to2 * turnAt;
   vec3 all = vec3(0.0), both = mix(one, two, 0.5);
 
   // What the catwalk adds: dark glass with seams, and a light along both edges that kicks run down.
@@ -1048,50 +1110,61 @@ void main() {
       float seam = abs(fract((hit.z + travel) / 1.1) - 0.5) * 1.1, wide = 0.008 + soft / max(-ray.y, 0.05);
       floor_ += both * (0.012 + 0.0032 * smoothstep(wide, 0.0, seam) / wide + 0.05 * run) * fade;
     }
-    floor_ += tube(abs(abs(hit.x) - WIDE), 0.012, soft, vec4(mix(one, two, step(0.0, hit.x)) * (0.35 + 1.5 * run), 0.3 * run)) * fade;
+    floor_ += tube(abs(abs(hit.x) - WIDE), 0.012, soft, vec4(mix(one, two, step(0.0, hit.x)) * (0.35 + 1.5 * run), 0.3 * run), 1.0) * fade;
+    if (on) floor_ += both * 0.9 * exp(-pow((hit.z - front) * 2.5, 2.0)) * fade; // where the new floor has got to
   }
   // Mirrors reflect best at a flat angle.
   float shine = mirror * mix(0.42, 1.0, pow(1.0 - min(1.0, -ray.y), 3.0)), left = 1.0; // how much light still gets through
-  bool past = false;
+  float under = low ? sea * mix(0.6, 1.0, pow(1.0 - min(1.0, -ray.y), 3.0)) : 0.0;
+  bool past = false, sunk = false;
   // From near to far: each light, the blocks that carry it, and the hall behind it.
   for (int i = 0; i < N && left > 0.02; i++) {
     float t = (layer[i].x - eye.z) / ray.z;
     if (ray.z < 0.02) break;
-    if (!past && t > deck) { past = true; all += floor_ * left; if (on) left *= shine; }
-    bool seen = on && past; // in the mirror everything is upside down
-    vec3 from = seen ? vec3(eye.x, -eye.y, eye.z) : eye, to = seen ? vec3(ray.x, -ray.y, ray.z) : ray;
-    float soft = t * pixel, end = on && !past ? deck : 1e9; // the catwalk hides what's under it
+    if (!past && t > deck) { past = true; all += floor_ * left; if (on) left *= glass ? 0.75 : solid_ ? 0.3 * shine : shine; }
+    if (low && !sunk && t > turnAt) { sunk = true; all += both * 0.006 * left; left *= under; }
+    bool seen = on ? past && !glass : sunk; // in a mirror everything is upside down
+    vec3 from = seen ? from2 : eye, to = seen ? to2 : ray;
+    float soft = t * pixel, end = on && !past ? deck : low && !sunk ? turnAt : 1e9; // what's under a floor is hidden, or seen in the next round
     vec2 c = layer[i].yz;
+    // The black piece behind the tube. It swallows most of the glow, or it wouldn't look black.
+    vec2 back = blocks.x > 0.5 && t + 0.53 / ray.z > 0.05 ? meet(from, to, t + 0.03 / ray.z, t + 0.53 / ray.z, c, i, false) : vec2(-1.0);
+    if (back.x > end) back.x = -1.0;
     if (t > 0.05) {
       vec3 p = from + to * t;
-      if (seen) soft += 0.012 * p.y;
+      if (seen) soft += (solid_ ? 0.16 : 0.012) * max(0.0, on ? p.y : p.y + 4.2) * (on ? 1.0 : 0.4);
       vec2 q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
-      all += tube(outline(q, layer[i].w, form[i]), thick, soft, light[i]) * left * exp(-t * 0.045);
+      all += tube(outline(q, layer[i].w, form[i]), thick, soft, light[i], back.x > 0.0 ? 0.07 : 1.0) * left * exp(-t * 0.045);
+      if (glass && past) { // glass lets you look through, and still reflects a little
+        p = from2 + to2 * t; q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
+        all += tube(outline(q, layer[i].w, form[i]), thick, soft, light[i], 1.0) * left * 0.35 * shine * exp(-t * 0.045);
+      }
     }
     for (int k = 0; k < 2; k++) {
       if ((k == 0 ? blocks.x : blocks.y) < 0.5) continue;
       float t0 = t + (k == 0 ? 0.03 : 0.95) / ray.z, t1 = t0 + (k == 0 ? 0.5 : 0.95) / ray.z;
       if (t1 < 0.05) continue;
-      vec2 m = meet(from, to, t0, t1, c, i, k == 1);
+      vec2 m = k == 0 ? back : meet(from, to, t0, t1, c, i, true);
       if (m.x < 0.0 || m.x > end) continue;
       vec3 p = from + to * m.x;
       vec2 q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
       float d = outline(q, layer[i].w, form[i]), deep = p.z - layer[i].x, fine = m.x * pixel, lit;
-      if (k == 0) lit = m.y >= 0.0 ? 0.30 * exp(-d * 3.5) : 0.55 * exp(-d * 2.5 - deep * 3.0);
+      if (k == 0) lit = m.y >= 0.0 ? 0.008 * exp(-d * 5.0) : 0.02 * exp(-d * 3.0 - deep * 4.0);
       else lit = (m.y >= 0.0 ? 0.16 : 0.10) / (1.0 + 0.9 * d * d + 0.5 * deep);
-      if (m.y >= 0.0) lit += (k == 0 ? 0.5 * exp(-d * 2.2) : 0.35 / (1.0 + d * d)) * smoothstep(0.016 + fine, 0.0, m.y) * 0.016 / (0.016 + fine); // edges catch the light
+      if (m.y >= 0.0) lit += (k == 0 ? 0.22 * exp(-d * 2.2) : 0.35 / (1.0 + d * d)) * smoothstep(0.016 + fine, 0.0, m.y) * 0.016 / (0.016 + fine); // edges catch the light
       float solid = min(1.0, 1.35 * exp(-m.x * 0.035)) * there[i]; // far ones sink into the dark
-      all += (light[i].rgb * lit * exp(-m.x * 0.045) + both * 0.004) * solid * left;
+      all += (light[i].rgb * lit * exp(-m.x * 0.045) + both * (k == 0 ? 0.0008 : 0.003)) * solid * left;
       left *= 1.0 - solid;
     }
   }
   if (!past) all += floor_ * left;
   // Sky and void, behind everything. The haze lies in two sheets far below.
-  if (!on && left > 0.02) {
+  if (low && !sunk) left *= under;
+  if ((!on || glass) && left > 0.02) {
     vec3 sky = both * (0.028 * exp(-abs(ray.y + 0.02) * 5.0)) * (0.5 + energy);
     for (int i = 0; i < 2; i++) {
       float deep = i == 0 ? 3.2 : 7.0;
-      if (ray.y > -0.015) break;
+      if (ray.y > -0.015 || haze < 0.005) break;
       float t = -(eye.y + deep) / ray.y; vec3 p = eye + ray * t;
       float c = cloud(p.xz * (i == 0 ? 0.22 : 0.13) + vec2(time * 0.05, travel * 0.12 + time * 0.03));
       c = smoothstep(0.32, 0.85, c) * exp(-t * 0.045) * exp(-abs(p.x) * 0.09);
@@ -1104,9 +1177,9 @@ void main() {
   all = pow(all, vec3(1.0 / 2.2)) * (1.0 - 0.22 * dot(at * vec2(size.y / size.x, 1.0), at * vec2(size.y / size.x, 1.0)));
   colour = vec4(all + (hash(gl_FragCoord.xy + fract(time) * 61.0) - 0.5) / 160.0, 1.0); // a little noise, or dark parts show bands
 }`;
-const CORNERS = `#version 300 es
+let CORNERS = `#version 300 es
 out vec2 uv; void main() { uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0; gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0); }`;
-const SHEET = `#version 300 es
+let SHEET = `#version 300 es
 precision mediump float; in vec2 uv; uniform sampler2D image; out vec4 colour; void main() { colour = texture(image, vec2(uv.x, 1.0 - uv.y)); }`;
 let gl = null, kit = null, lost = false;
 function program(fragment) {
@@ -1134,13 +1207,29 @@ function smaller(w, h, full) {
   }
   return kit.small.frame;
 }
+/** For automatic quality: fewer pixels while frames come too slowly. If that doesn't help, it isn't the drawing. */
+function suited(v, s, pixels) {
+  let q = s.fit;
+  if (!q || q.pixels !== pixels) q = s.fit = { pixels, size: 1, frames: 0, time: 0, before: 0, tries: 0, done: false };
+  if (q.done || v.dt > 0.5) return q.size; // a hidden window, not a slow one
+  q.frames++; q.time += v.dt;
+  if (q.time < 1.5 || q.frames < 8) return q.size;
+  const each = q.time / q.frames;
+  q.frames = q.time = 0;
+  if (++q.tries === 1) return q.size; // the first moments are always slow
+  if (q.before && each > q.before * 0.95) { q.size = q.last; q.done = true; }
+  else if (each > 1 / 52 && q.size > 0.5) { q.before = each; q.last = q.size; q.size = Math.max(0.5, q.size * 0.8); }
+  else q.before = 0;
+  return q.size;
+}
 function show(v, m) {
   stage ??= opening();
   const s = stage;
   direct(v, m, s);
+  const o = s.set;
   const [cw, ch] = [v.canvas.width, v.canvas.height];
   if (!cw || !ch) return;
-  const [scale, most] = { sharp: [1, 8e6], balanced: [1, 2.1e6], light: [0.7, 7e5] }[QUALITY], size = Math.min(scale, Math.sqrt(most / (cw * ch)));
+  const [scale, most] = { auto: [suited(v, s, cw * ch), 3.7e6], sharp: [1, 8e6], balanced: [1, 2.1e6], light: [0.7, 7e5] }[QUALITY], size = Math.min(scale, Math.sqrt(most / (cw * ch)));
   const [w, h] = [Math.max(2, Math.round(cw * size)), Math.max(2, Math.round(ch * size))], aspect = w / h;
   const small = smaller(w, h, w === cw && h === ch), { p, at } = kit.show;
   gl.bindFramebuffer(gl.FRAMEBUFFER, small);
@@ -1148,28 +1237,29 @@ function show(v, m) {
   gl.useProgram(p);
 
   const [x, y, yaw, pitch, roll] = s.cam, sway = 1 - 0.5 * s.energy;
-  const [a, b, c] = [yaw + 0.03 * Math.sin(v.t * 0.19) * sway, pitch + 0.015 * Math.sin(v.t * 0.23 + 1) * sway, roll + 0.03 * Math.sin(v.t * 0.13 + 2)];
+  const [a, b, c] = [yaw + 0.03 * Math.sin(s.time * 0.19) * sway, pitch + 0.015 * Math.sin(s.time * 0.23 + 1) * sway, roll + 0.03 * Math.sin(s.time * 0.13 + 2)];
   const [cy, sy, cp, sp, cr, sr] = [Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b), Math.cos(c), Math.sin(c)];
   const right = [cy, 0, -sy], ahead = [sy * cp, sp, cy * cp], up = [-sy * sp, cp, -cy * sp];
   gl.uniformMatrix3fv(at("turn"), false, [...right.map((r, i) => r * cr + up[i] * sr), ...up.map((u, i) => u * cr - right[i] * sr), ...ahead]);
-  gl.uniform3f(at("eye"), x + 0.12 * Math.sin(v.t * 0.21) * sway, y + 0.08 * Math.sin(v.t * 0.16), 0);
+  gl.uniform3f(at("eye"), x + 0.12 * Math.sin(s.time * 0.21) * sway, y + 0.08 * Math.sin(s.time * 0.16), 0);
   gl.uniform2f(at("size"), w, h);
-  const f = { zoom: 1.6 * Math.min(1, 0.25 + aspect * 0.75) * (1 + 0.05 * m.kick.pulse * s.punch - 0.12 * s.burst + 0.12 * m.build), time: v.t % 3600, travel: ((s.id - LAYERS + s.travel) * GAP) % 1100,
-    thick: 0.032 * THICK, glow: GLOW, mirror: MIRROR, haze: HAZE * s.haze * (0.7 + 0.5 * m.kick.pulse * s.punch + 0.3 * m.swell), flash: FLASH * s.flash * 1.2, energy: s.energy };
+  gl.uniform2f(at("kinds"), floors.indexOf(s.floor), floors.indexOf(s.floorWas));
+  const f = { zoom: 1.6 * Math.min(1, 0.25 + aspect * 0.75) * (1 + 0.03 * s.hit - 0.12 * s.burst + 0.12 * s.wind), time: s.time % 3600, travel: ((s.id - LAYERS + s.travel) * GAP) % 1100,
+    thick: 0.032 * o.thick, glow: o.glow, mirror: o.mirror, haze: o.haze * s.haze * s.fog * (0.7 + 0.5 * s.hit + 0.3 * s.breath), sea: s.sea * o.mirror, front: s.floorAt * 26, flash: o.flash * s.flash * 1.2, energy: s.energy };
   for (const name in f) gl.uniform1f(at(name), f[name]);
-  const grey = (c) => blend(c, Array(3).fill(0.3 * c[0] + 0.55 * c[1] + 0.15 * c[2]), 0.65 * m.build); // colour drains before a drop
+  const grey = (c) => blend(c, Array(3).fill(0.3 * c[0] + 0.55 * c[1] + 0.15 * c[2]), 0.65 * s.wind); // colour drains before a drop
   const one = grey(s.one), two = grey(s.two), layers = [], lights = [], forms = [], theres = [];
   for (const l of s.layers) {
     const col = scenes[l.kind].shape ? (l.id % 2 ? one : two) : l.id % 6 < 3 ? one : two, there = l.there;
     layers.push(l.z, Math.cos(l.angle), Math.sin(l.angle), l.size);
     lights.push(...col.map((q) => q * l.light), l.white);
-    forms.push(scenes[l.kind].shape, -Math.cos(l.half), Math.sin(l.half), l.id % 97);
+    forms.push(scenes[l.kind].shape, ...(l.kind === "bracket" ? [l.gap, 0] : [-Math.cos(l.half), Math.sin(l.half)]), l.id % 97);
     theres.push(there);
   }
   gl.uniform4fv(at("layer"), layers); gl.uniform4fv(at("light"), lights); gl.uniform4fv(at("form"), forms); gl.uniform1fv(at("there"), theres);
   gl.uniform2f(at("blocks"), BLOCKS === "both" || BLOCKS === "lights" ? 1 : 0, BLOCKS === "both" || BLOCKS === "hall" ? 1 : 0);
   gl.uniform3fv(at("one"), one); gl.uniform3fv(at("two"), two);
-  gl.uniform2fv(at("kicks"), Array.from({ length: 6 }, (_, i) => (s.kicks[i] ? [v.t - s.kicks[i].at, s.kicks[i].power] : [99, 0])).flat());
+  gl.uniform2fv(at("kicks"), Array.from({ length: 6 }, (_, i) => (s.kicks[i] ? [s.time - s.kicks[i].at, s.kicks[i].power] : [99, 0])).flat());
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   if (small) {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, small); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
@@ -1282,6 +1372,7 @@ function debug(v, m, g) {
   g.font = "11px system-ui, sans-serif";
   cards.forEach(([title, rows], i) => {
     const [x, y, w] = places[i];
+    if (v.card) { g.fillStyle = v.card; g.fillRect(x - 7, y - 6, w + 9, high(cards[i]) - 3); }
     g.save();
     g.translate(x, y);
     g.font = "600 12px system-ui, sans-serif";
@@ -1299,11 +1390,16 @@ function debugOver(v, m) {
   if (c.width !== v.canvas.width || c.height !== v.canvas.height) { c.width = v.canvas.width; c.height = v.canvas.height; }
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, c.width, c.height);
-  g.globalAlpha = 0.8; g.fillStyle = v.paper; g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1;
   g.scale(v.dpr, v.dpr);
-  g.save(); debug(v, m, g); g.restore();
-  g.font = "11px system-ui, sans-serif"; g.textAlign = "right"; g.fillStyle = v.ink;
-  g.fillText(`${s.scene} for ${s.since} beats, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers`, v.w - 12, v.h - 10);
+  // Light on small dark cards, whatever the player's theme, so the show around them keeps its colours.
+  const bright = `rgb(${s.one.map((x) => Math.round(255 * clamp(0.25 + 0.75 * x ** 0.45)))})`;
+  const look = { t: v.t, dt: v.dt, w: v.w, h: v.h - 24, wave: v.wave, track: v.track, bars: (n) => v.bars(n), mix: (...a) => v.mix(...a), ink: "#f4f4f6", muted: "#a9a9b4", rule: "#3d3d47", paper: "#0c0c10", accent: bright, danger: "#ff6b6b", card: "rgba(8,8,12,0.62)" };
+  g.save(); debug(look, m, g); g.restore();
+  const line = `${s.scene} for ${s.since} beats, ${s.floor} over ${s.ground}, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers, ${Math.round((s.fit?.size ?? 1) * 100)}% sharp`;
+  g.font = "11px system-ui, sans-serif";
+  const wide = Math.min(v.w - 10, g.measureText(line).width + 14);
+  g.fillStyle = look.card; g.fillRect(5, v.h - 23, wide, 18);
+  g.fillStyle = look.ink; g.fillText(line, 12, v.h - 10, v.w - 24);
   if (!kit.sheet) { kit.sheet = program(SHEET); kit.image = gl.createTexture(); }
   gl.bindTexture(gl.TEXTURE_2D, kit.image);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);

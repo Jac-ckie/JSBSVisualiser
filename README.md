@@ -54,7 +54,7 @@ code → compile (check, find options) → sandboxed frame → worker → Stage:
 
 `npm run build` also makes two files for KayPlay's "Your own code" box, put together from `paste/` and the listener:
 
-- `dist/catwalk.js`: the show. Neon squares or chevrons, with a solid backing, around a mirror catwalk they never touch. To add a scene, add it to `scenes` in `paste/catwalk.js` and its outline to `outline()` in the shader.
+- `dist/catwalk.js`: the show. Neon squares, chevrons or brackets with a black backing, around a catwalk they never touch. The floor (mirror, water, glass, solid), the ground below and the camera change with the music. To add a scene, add it to `scenes` in `paste/catwalk.js` and its outline to `outline()` in the shader.
 - `dist/music-brain.js`: only the listener and its debug view, to start a new show from.
 
 ## Limits

@@ -42,7 +42,12 @@ const catwalk = readFileSync(new URL("../dist/catwalk.js", import.meta.url), "ut
 test("the catwalk's options all make sense to the box", () => {
   const c = compile(catwalk);
   assert.deepEqual(c.problems, []);
-  for (const name of ["SCENE", "OPENING", "FLEX", "TWIST", "TWISTBY", "GENRE", "DEBUG"]) assert.ok(c.options.some((o) => o.name === name), name);
+  // Only what the head file offers: any other const with a plain value would show up as a box nobody understands.
+  const head = ["head", "genre"].map((f) => readFileSync(new URL(`../paste/${f === "head" ? "catwalk.head" : f}.js`, import.meta.url), "utf8")).join("\n");
+  assert.deepEqual(c.options.map((o) => o.name).sort(), [...head.matchAll(/^const (\w+)/gm)].map((m) => m[1]).sort());
+  const plain = [...catwalk.matchAll(/^const (\w+) = (-?[\d.]+|"[^"]*"|`[^`$]*`|true|false)[;,]/gm)].map((m) => m[1]);
+  assert.deepEqual(plain.filter((n) => !c.options.some((o) => o.name === n)), []);
+  for (const o of c.options) assert.ok(typeof o.value !== "number" || o.max > o.min, o.name + " needs a slider");
 });
 /** The director without a picture: what it decides through a song with a build-up and a drop. */
 function perform(options = {}, fps = 30) {
@@ -56,7 +61,7 @@ function perform(options = {}, fps = 30) {
     const v = { t, dt: 1 / fps, rate: 44100, playing: true, raw: { mono: raw }, track: { title: "A", position: t } }, m = show.hear(v);
     show.direct(v, m, show.stage);
     const S = show.stage;
-    frames.push({ t, gaps: S.layers.map((l) => (l.kind === "square" ? l.size : l.size * Math.sin(l.half)) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
+    frames.push({ t, gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, gap: S.layers[2].gap, angle: S.layers[2].angle, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
   }
   return frames;
 }
@@ -66,7 +71,7 @@ test("scenes only change on the 1 of a bar or on a drop, and a drop lands on opp
   assert.ok(turns.every((x) => x.bar || x.drop), "in the middle of a bar");
   const drop = f.find((x) => x.drop);
   assert.ok(drop && turns.includes(drop));
-  assert.equal(drop.wish, drop.scene === "square" ? 45 : 180);
+  assert.equal(drop.wish, { square: 45, chevron: 180, bracket: 90 }[drop.scene]);
   assert.ok(f.every((x) => x.layers.flat().every(Number.isFinite)));
 });
 test("shapes are smallest on the 1, and options are obeyed", () => {
@@ -77,6 +82,18 @@ test("shapes are smallest on the 1, and options are obeyed", () => {
 });
 test("no light or block ever touches the catwalk, however the options are set", () => {
   const corner = Math.hypot(0.8, 0.56); // from the middle they turn around
-  for (const options of [{}, { SCENE: "square", CLOSE: 1.5 }, { SCENE: "chevron", CLOSE: 1.5, OPENING: 60, FLEX: 45, THICK: 2.5 }])
+  for (const options of [{}, { SCENE: "square", CLOSE: 100 }, { SCENE: "chevron", CLOSE: 100, OPENING: 60, FLEX: 100, THICK: 100 }, { SCENE: "bracket", CLOSE: 100, THICK: 100 }])
     assert.ok(Math.min(...perform(options, 20).flatMap((x) => x.gaps)) > corner, JSON.stringify(options));
+});
+test("brackets slam shut at 45 degrees on the 1, and only slide on other beats", () => {
+  const f = perform({ SCENE: "bracket", TWIST: "line", SPIN: 50 }).filter((x) => x.t > 10 && x.t < 18 && x.section === "groove");
+  const lean = (x) => Math.abs((x.angle * 180) / Math.PI), on = f.filter((x) => x.one && x.beat > 0.25 && x.beat < 0.5), other = f.filter((x) => !x.one && x.beat > 0.5 && x.beat < 0.7);
+  assert.ok(on.length > 5 && on.every((x) => x.gap < 0.12 && Math.abs(lean(x) - 45) < 5), JSON.stringify(on.map((x) => [x.gap, lean(x)])));
+  assert.ok(Math.max(...other.map((x) => x.gap)) > 0.8);
+});
+test("movement is even: no more jumping from frame to frame than the music asks for", () => {
+  const f = perform({ SCENE: "square", TWIST: "line" }, 60).filter((x) => x.t > 10 && x.t < 17), uneven = [];
+  for (let i = 2; i < f.length; i++) uneven.push(Math.abs(f[i].spin - 2 * f[i - 1].spin + f[i - 2].spin) * (180 / Math.PI));
+  uneven.sort((a, b) => a - b);
+  assert.ok(uneven[Math.floor(uneven.length * 0.95)] < 0.6, "degrees: " + uneven[Math.floor(uneven.length * 0.95)]);
 });
