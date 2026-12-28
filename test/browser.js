@@ -55,6 +55,10 @@ const check = async (name, f) => {
 now = "looks";
 const examples = JSON.parse(read("fixture-examples.json"));
 const catwalk = readFileSync(new URL("../dist/catwalk.js", import.meta.url), "utf8");
+for (const camera of ["outleft", "above", "below"]) await check(`catwalk from outside: ${camera}`, async () => {
+  assert.deepEqual(await run(catwalk.replace('CAMERA = "auto"', `CAMERA = "${camera}"`), 1500), []);
+  assert.ok((await shot(`catwalk-${camera}`)) > 200);
+});
 for (const scene of ["square", "chevron", "bracket"]) await check(`catwalk: ${scene}`, async () => {
   for (const debug of ["false", "true"]) {
     assert.deepEqual(await run(catwalk.replace('SCENE = "auto"', `SCENE = "${scene}"`).replace("DEBUG = false", "DEBUG = " + debug), 1500), []);

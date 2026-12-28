@@ -6,7 +6,7 @@
 const SCENE = "auto"; // Scene: auto = Change with the music, square = Squares, chevron = Chevrons, bracket = Brackets
 const FLOOR = "auto"; // Catwalk: auto = Change with the music, mirror = Mirror, water = Water, glass = Glass, solid = Solid
 const GROUND = "auto"; // Below it: auto = Change with the music, haze = Haze, sea = Water, empty = Nothing
-const CAMERA = "auto"; // Camera: auto = Change with the music, centre = Centre, low = Low, high = High, left = Tilted left, right = Tilted right, side = From the side
+const CAMERA = "auto"; // Camera: auto = Change with the music, centre = Centre, low = Low, high = High, left = Tilted left, right = Tilted right, side = Near the edge, inside = Only inside: changing, outside = Only outside: changing, outleft = Outside: left, outright = Outside: right, above = Outside: above, below = Outside: below
 const PACE = 50; // How often it changes, 0 to 100 | 0 is rarely, 100 is all the time. A drop always may.
 // --- Movement ---
 const SPIN = 50; // Spin, 0 to 100 | 0 stands still, 100 is twice as fast as normal.

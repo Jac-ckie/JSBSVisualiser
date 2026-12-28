@@ -61,7 +61,7 @@ function perform(options = {}, fps = 30) {
     const v = { t, dt: 1 / fps, rate: 44100, playing: true, raw: { mono: raw }, track: { title: "A", position: t } }, m = show.hear(v);
     show.direct(v, m, show.stage);
     const S = show.stage;
-    frames.push({ t, gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, gap: S.layers[2].gap, lean: (S.layers[2].lean * Math.PI) / 180, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
+    frames.push({ t, shot: S.shot, cam: [...S.cam], gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, gap: S.layers[2].gap, lean: (S.layers[2].lean * Math.PI) / 180, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
   }
   return frames;
 }
@@ -100,4 +100,18 @@ test("movement is even: no more jumping from frame to frame than the music asks 
   for (let i = 2; i < f.length; i++) uneven.push(Math.abs(f[i].spin - 2 * f[i - 1].spin + f[i - 2].spin) * (180 / Math.PI));
   uneven.sort((a, b) => a - b);
   assert.ok(uneven[Math.floor(uneven.length * 0.95)] < 0.6, "degrees: " + uneven[Math.floor(uneven.length * 0.95)]);
+});
+test("the camera goes outside now and then, or as told, and never flies through the lights", () => {
+  const out = (x) => /^(out|above|below)/.test(x.shot), auto = perform();
+  assert.ok(auto.some(out) && auto.some((x) => !out(x)), [...new Set(auto.map((x) => x.shot))].join());
+  auto.forEach((x, i) => {
+    const was = auto[i - 1];
+    if (!was || was.shot === x.shot) return;
+    assert.ok(!(out(was) && out(x)), "outside twice in a row");
+    if (out(was) !== out(x)) assert.ok(out(x) === Math.hypot(x.cam[0], x.cam[1]) > 5, "a cut, not a flight");
+  });
+  assert.ok(perform({ CAMERA: "inside" }, 20).every((x) => !out(x)));
+  const only = perform({ CAMERA: "outside" }, 20).slice(1);
+  assert.ok(only.every(out) && new Set(only.map((x) => x.shot)).size > 1);
+  assert.ok(perform({ CAMERA: "above" }, 20).every((x) => x.shot === "above" && x.cam[1] > 5));
 });
