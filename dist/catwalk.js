@@ -342,6 +342,7 @@ var Ears = (() => {
   var STEPS = 100;
   var KEEP = 512;
   var clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
+  var QUIET = 3e-5;
   var db = (x) => x > 1e-10 ? 20 * Math.log10(x) : -200;
   var DT = 1 / STEPS;
   var FLOOR = { low: 0.15, body: 0.05, mid: 0.04, high: 0.01 };
@@ -384,7 +385,7 @@ var Ears = (() => {
     clear() {
       this.tempo.reset();
       this.flux = {};
-      for (const k of ["low", "body", "mid", "high"]) this.flux[k] = { now: 0, before: 0, older: 0, top: 1e-4, held: [0, 0, 0], about: 0 };
+      for (const k of ["low", "body", "mid", "high"]) this.flux[k] = { now: 0, before: 0, older: 0, top: QUIET / 10, held: [0, 0, 0], about: 0 };
       this.lp = [0, 0];
       this.lows = [0, 0];
       this.lowSum = 0;
@@ -403,8 +404,8 @@ var Ears = (() => {
       this.one = 0;
       this.beatHits = { kick: 0, snare: 0 };
       this.locked = false;
-      this.topAmp = 1e-3;
-      this.topLow = 1e-4;
+      this.topAmp = QUIET;
+      this.topLow = QUIET / 10;
       this.amp = 0;
       this.lowHold = 0;
       this.highFast = 0;
@@ -495,7 +496,7 @@ var Ears = (() => {
       return { amp: Math.sqrt((ll + rr) / 2 / span), ll, rr, lr, power, notes: this.step % 5 ? null : this.pitch() };
     }
     decide({ amp, ll, rr, lr, power, notes }) {
-      this.silent = amp > 1e-3 ? 0 : this.silent + DT;
+      this.silent = amp > clamp(this.topAmp * 4e-3, 2e-5, 1e-3) ? 0 : this.silent + DT;
       const both = ll + rr;
       if (both > 1e-9) {
         this.width += (clamp(1 - 2 * lr / both) - this.width) * ease(4);
@@ -580,7 +581,7 @@ var Ears = (() => {
     }
     follow(amp, power) {
       this.amp += (amp - this.amp) * ease(amp > this.amp ? 40 : 6);
-      this.topAmp = Math.max(1e-3, this.amp, this.topAmp * Math.exp(-DT / 40));
+      this.topAmp = Math.max(QUIET, this.amp, this.topAmp * Math.exp(-DT / 40));
       this.topLow = Math.max(power.low, this.topAmp * 0.08, this.topLow * Math.exp(-DT / 40));
       this.lowHold = Math.max(power.low, this.lowHold * Math.exp(-DT / 0.35));
       if (!this.silent) this.heard += DT;
@@ -1018,7 +1019,7 @@ function place(v, m, s, layer, i, dt, dropped) {
   // Never into the catwalk, and out of the way of the camera.
   const least = (CLEAR + 0.032 * s.set.thick) / (scene.shape === 1 ? Math.sin(layer.half) : 1);
   layer.size = Math.max(least, mix(1.9, 0, clamp((layer.z - 1) / 3)), mix(scene.open, scene.shut, shut) * (1 + 0.45 * s.burst * (1 - i / LAYERS)) * (1.3 - 0.3 * layer.grow));
-  layer.there = clamp((LAYERS - i - 1 + s.travel) / 1.5);
+  layer.there = clamp((LAYERS - i - 1 + s.travel) / 0.6);
   layer.light = layer.grow * (0.42 + 0.3 * s.energy + 1.1 * kick + 0.5 * beat * s.sure + 0.8 * s.burst) * (v.playing ? 1 : 0.5) * clamp((layer.z - 0.8) / 2) * clamp((LAYERS + 0.4 - i - 1 + s.travel) / 2);
   layer.white = clamp(0.5 * kick + 0.7 * s.burst);
 }
@@ -1055,9 +1056,11 @@ float outline(vec2 p, float s, vec4 f) {
 // A neon tube: a hot core that never gets thinner than a pixel, and its glow.
 vec3 tube(float d, float w, float soft, vec4 l, float air) { // air: how much of the glow
   float r = max(w, soft * 0.6), core = smoothstep(r + soft, r - soft, d) * w / r;
-  float halo = air * glow * (0.36 * exp(-d * 10.0) + 0.042 * exp(-d * 2.6));
+  float halo = air * glow * 0.36 * exp(-d * 10.0);
   return l.rgb * (core * 2.4 + halo * 1.6) + vec3(core * (0.12 + 0.9 * l.a) * dot(l.rgb, vec3(0.5)));
 }
+// The wide, soft part of the glow hangs in the air. It's kept apart, because over black it looks like tinted glass.
+vec3 haloed(float d, vec4 l) { return l.rgb * glow * 0.067 * exp(-d * 2.6); }
 float box(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
 // The solid piece that carries a light, seen from the front: it lies behind the tube and along its outside, so it
 // stays clear of the catwalk too. A chevron's is one V that bends along, a square's is two halves, each an L, and
@@ -1112,7 +1115,7 @@ void main() {
     to2.xy += tilt * waves * min(1.0, 6.0 / turnAt); to2.y = max(to2.y, 0.002);
   }
   vec3 from2 = at0 - to2 * turnAt;
-  vec3 all = vec3(0.0), both = mix(one, two, 0.5);
+  vec3 mist = vec3(0.0), all = vec3(0.0), both = mix(one, two, 0.5);
 
   // What the catwalk adds: dark glass with seams, and a light along both edges that kicks run down.
   vec3 floor_ = vec3(0.0);
@@ -1124,6 +1127,7 @@ void main() {
       floor_ += both * (0.012 + 0.0032 * smoothstep(wide, 0.0, seam) / wide + 0.05 * run) * fade;
     }
     floor_ += tube(abs(abs(hit.x) - WIDE), 0.012, soft, vec4(mix(one, two, step(0.0, hit.x)) * (0.35 + 1.5 * run), 0.3 * run), 1.0) * fade;
+    floor_ += haloed(abs(abs(hit.x) - WIDE), vec4(mix(one, two, step(0.0, hit.x)) * (0.35 + 1.5 * run), 0.0)) * fade;
     if (on) floor_ += both * 0.9 * exp(-pow((hit.z - front) * 2.5, 2.0)) * fade; // where the new floor has got to
   }
   // Mirrors reflect best at a flat angle.
@@ -1147,7 +1151,9 @@ void main() {
       vec3 p = from + to * t;
       if (seen) soft += (solid_ ? 0.16 : 0.012) * max(0.0, on ? p.y : p.y + 4.2) * (on ? 1.0 : 0.4);
       vec2 q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
-      all += tube(outline(q, layer[i].w, form[i]), thick, soft, light[i], back.x > 0.0 ? 0.07 : 1.0) * left * exp(-t * 0.045);
+      float away = outline(q, layer[i].w, form[i]);
+      all += tube(away, thick, soft, light[i], back.x > 0.0 ? 0.07 : 1.0) * left * exp(-t * 0.045);
+      mist += haloed(away, light[i]) * left * exp(-t * 0.045);
       if (glass && past) { // glass lets you look through, and still reflects a little
         p = from2 + to2 * t; q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
         all += tube(outline(q, layer[i].w, form[i]), thick, soft, light[i], 1.0) * left * 0.35 * shine * exp(-t * 0.045);
@@ -1165,9 +1171,10 @@ void main() {
       if (k == 0) lit = m.y >= 0.0 ? 0.008 * exp(-d * 5.0) : 0.02 * exp(-d * 3.0 - deep * 4.0);
       else lit = (m.y >= 0.0 ? 0.16 : 0.10) / (1.0 + 0.9 * d * d + 0.5 * deep);
       if (m.y >= 0.0) lit += (k == 0 ? 0.22 * exp(-d * 2.2) : 0.35 / (1.0 + d * d)) * smoothstep(0.016 + fine, 0.0, m.y) * 0.016 / (0.016 + fine); // edges catch the light
-      float solid = min(1.0, 1.35 * exp(-m.x * 0.035)) * there[i]; // far ones sink into the dark
-      all += (light[i].rgb * lit * exp(-m.x * 0.045) + both * (k == 0 ? 0.0008 : 0.003)) * solid * left;
+      float solid = there[i]; // nothing shines through, only the very last one is still fading in
+      all += (both * (k == 0 ? 0.004 : 0.016) * (1.0 - exp(-m.x * 0.05)) * (0.5 + energy) + light[i].rgb * lit * exp(-m.x * 0.045) + both * (k == 0 ? 0.0008 : 0.003)) * solid * left;
       left *= 1.0 - solid;
+      if (k == 0) mist *= 1.0 - 0.85 * solid;
     }
   }
   if (!past) all += floor_ * left;
@@ -1185,7 +1192,7 @@ void main() {
     }
     all += sky * left;
   }
-  all += (both * 0.6 + 0.4) * flash;
+  all += mist + (both * 0.6 + 0.4) * flash;
   all = 1.0 - exp(-all * 1.25);
   all = pow(all, vec3(1.0 / 2.2)) * (1.0 - 0.22 * dot(at * vec2(size.y / size.x, 1.0), at * vec2(size.y / size.x, 1.0)));
   colour = vec4(all + (hash(gl_FragCoord.xy + fract(time) * 61.0) - 0.5) / 160.0, 1.0); // a little noise, or dark parts show bands

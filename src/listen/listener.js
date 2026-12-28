@@ -5,6 +5,7 @@ import { tuningFor } from "./styles.js";
 export const STEPS = 100; // the music is looked at this often in a second, however often anything is drawn
 const KEEP = 512; // steps remembered, for sound that is heard later than it is measured
 const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const QUIET = 3e-5; // nothing useful is softer than this
 const db = (x) => (x > 1e-10 ? 20 * Math.log10(x) : -200);
 const DT = 1 / STEPS;
 const FLOOR = { low: 0.15, body: 0.05, mid: 0.04, high: 0.01 };
@@ -52,7 +53,7 @@ export class Listener {
   clear() {
     this.tempo.reset();
     this.flux = {};
-    for (const k of ["low", "body", "mid", "high"]) this.flux[k] = { now: 0, before: 0, older: 0, top: 1e-4, held: [0, 0, 0], about: 0 };
+    for (const k of ["low", "body", "mid", "high"]) this.flux[k] = { now: 0, before: 0, older: 0, top: QUIET / 10, held: [0, 0, 0], about: 0 };
     this.lp = [0, 0]; this.lows = [0, 0]; this.lowSum = 0;
     this.quietUntil = this.step + 5; // the end of the last song is still in the first few steps
     this.snares = [];
@@ -67,7 +68,7 @@ export class Listener {
     this.one = 0; // which of the four beats starts the bar
     this.beatHits = { kick: 0, snare: 0 };
     this.locked = false;
-    this.topAmp = 1e-3; this.topLow = 1e-4;
+    this.topAmp = QUIET; this.topLow = QUIET / 10;
     this.amp = 0; this.lowHold = 0; this.highFast = 0; this.highSlow = 0;
     this.silent = 9; this.away = 0; this.rest = 0; this.restAt = -9;
     this.heard = 0; this.kicks = 0; this.density = 0;
@@ -133,7 +134,8 @@ export class Listener {
 
   decide({ amp, ll, rr, lr, power, notes }) {
     // Measured over the last 20 ms: how loud, and how wide.
-    this.silent = amp > 0.001 ? 0 : this.silent + DT;
+    // Silence is measured against the song too, so a player turned far down still counts as music.
+    this.silent = amp > clamp(this.topAmp * 0.004, 2e-5, 1e-3) ? 0 : this.silent + DT;
     const both = ll + rr;
     if (both > 1e-9) {
       this.width += (clamp(1 - (2 * lr) / both) - this.width) * ease(4);
@@ -223,7 +225,7 @@ export class Listener {
 
   follow(amp, power) {
     this.amp += (amp - this.amp) * ease(amp > this.amp ? 40 : 6);
-    this.topAmp = Math.max(1e-3, this.amp, this.topAmp * Math.exp(-DT / 40));
+    this.topAmp = Math.max(QUIET, this.amp, this.topAmp * Math.exp(-DT / 40));
     this.topLow = Math.max(power.low, this.topAmp * 0.08, this.topLow * Math.exp(-DT / 40));
     this.lowHold = Math.max(power.low, this.lowHold * Math.exp(-DT / 0.35));
     if (!this.silent) this.heard += DT;

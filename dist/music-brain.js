@@ -312,6 +312,7 @@ var Ears = (() => {
   var STEPS = 100;
   var KEEP = 512;
   var clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
+  var QUIET = 3e-5;
   var db = (x) => x > 1e-10 ? 20 * Math.log10(x) : -200;
   var DT = 1 / STEPS;
   var FLOOR = { low: 0.15, body: 0.05, mid: 0.04, high: 0.01 };
@@ -354,7 +355,7 @@ var Ears = (() => {
     clear() {
       this.tempo.reset();
       this.flux = {};
-      for (const k of ["low", "body", "mid", "high"]) this.flux[k] = { now: 0, before: 0, older: 0, top: 1e-4, held: [0, 0, 0], about: 0 };
+      for (const k of ["low", "body", "mid", "high"]) this.flux[k] = { now: 0, before: 0, older: 0, top: QUIET / 10, held: [0, 0, 0], about: 0 };
       this.lp = [0, 0];
       this.lows = [0, 0];
       this.lowSum = 0;
@@ -373,8 +374,8 @@ var Ears = (() => {
       this.one = 0;
       this.beatHits = { kick: 0, snare: 0 };
       this.locked = false;
-      this.topAmp = 1e-3;
-      this.topLow = 1e-4;
+      this.topAmp = QUIET;
+      this.topLow = QUIET / 10;
       this.amp = 0;
       this.lowHold = 0;
       this.highFast = 0;
@@ -465,7 +466,7 @@ var Ears = (() => {
       return { amp: Math.sqrt((ll + rr) / 2 / span), ll, rr, lr, power, notes: this.step % 5 ? null : this.pitch() };
     }
     decide({ amp, ll, rr, lr, power, notes }) {
-      this.silent = amp > 1e-3 ? 0 : this.silent + DT;
+      this.silent = amp > clamp(this.topAmp * 4e-3, 2e-5, 1e-3) ? 0 : this.silent + DT;
       const both = ll + rr;
       if (both > 1e-9) {
         this.width += (clamp(1 - 2 * lr / both) - this.width) * ease(4);
@@ -550,7 +551,7 @@ var Ears = (() => {
     }
     follow(amp, power) {
       this.amp += (amp - this.amp) * ease(amp > this.amp ? 40 : 6);
-      this.topAmp = Math.max(1e-3, this.amp, this.topAmp * Math.exp(-DT / 40));
+      this.topAmp = Math.max(QUIET, this.amp, this.topAmp * Math.exp(-DT / 40));
       this.topLow = Math.max(power.low, this.topAmp * 0.08, this.topLow * Math.exp(-DT / 40));
       this.lowHold = Math.max(power.low, this.lowHold * Math.exp(-DT / 0.35));
       if (!this.silent) this.heard += DT;

@@ -28,7 +28,7 @@ test("the FFT measures like an AnalyserNode", () => {
 });
 for (const [name, how, track] of [
   ["house", { bpm: 124 }], ["rock", { bpm: 96, pattern: "back" }], ["drum and bass", { bpm: 174, pattern: "break" }],
-  ["48 kHz", { bpm: 128, rate: 48000 }], ["96 kHz", { bpm: 128, rate: 96000 }], ["very quiet", { bpm: 124, gain: 0.03 }], ["a tag at half tempo", { bpm: 140 }, { bpm: 70, genre: "techno" }],
+  ["48 kHz", { bpm: 128, rate: 48000 }], ["96 kHz", { bpm: 128, rate: 96000 }], ["very quiet", { bpm: 124, gain: 0.03 }], ["a player turned almost all the way down", { bpm: 124, gain: 0.004 }], ["a tag at half tempo", { bpm: 140 }, { bpm: 70, genre: "techno" }],
 ]) test(`finds the beats, bars and drums: ${name}`, () => {
   const s = song({ plan: [["full", 10]], ...how }), h = hear(s, { track }), T = s.truth;
   assert.ok(Math.abs(h.ear.bpm - how.bpm) < 0.5, `tempo ${h.ear.bpm}`);
