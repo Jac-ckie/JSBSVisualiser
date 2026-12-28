@@ -61,7 +61,7 @@ function perform(options = {}, fps = 30) {
     const v = { t, dt: 1 / fps, rate: 44100, playing: true, raw: { mono: raw }, track: { title: "A", position: t } }, m = show.hear(v);
     show.direct(v, m, show.stage);
     const S = show.stage;
-    frames.push({ t, gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, gap: S.layers[2].gap, angle: S.layers[2].angle, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
+    frames.push({ t, gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, gap: S.layers[2].gap, lean: (S.layers[2].lean * Math.PI) / 180, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
   }
   return frames;
 }
@@ -77,7 +77,7 @@ test("scenes only change on the 1 of a bar or on a drop, and a drop lands on opp
 test("shapes are smallest on the 1, and options are obeyed", () => {
   const f = perform({ SCENE: "square", TWIST: "own", TWISTBY: 77, SPIN: 0 }).filter((x) => x.t > 10 && x.t < 18 && x.section === "groove");
   assert.ok(f.length > 100 && f.every((x) => x.scene === "square" && x.wish === 77 && x.spin === 0));
-  const mean = (a) => a.reduce((s, x) => s + x.size, 0) / a.length, on = f.filter((x) => x.one && x.beat > 0.15 && x.beat < 0.35), off = f.filter((x) => x.beat > 0.6 && x.beat < 0.8); // the third layer is a little later
+  const mean = (a) => a.reduce((s, x) => s + x.size, 0) / a.length, on = f.filter((x) => x.one && x.beat > 0.05 && x.beat < 0.22), off = f.filter((x) => x.beat > 0.6 && x.beat < 0.8); // the third layer is a touch later
   assert.ok(mean(on) < mean(off) * 0.85, `${mean(on)} and ${mean(off)}`);
 });
 test("no light or block ever touches the catwalk, however the options are set", () => {
@@ -85,11 +85,15 @@ test("no light or block ever touches the catwalk, however the options are set", 
   for (const options of [{}, { SCENE: "square", CLOSE: 100 }, { SCENE: "chevron", CLOSE: 100, OPENING: 60, FLEX: 100, THICK: 100 }, { SCENE: "bracket", CLOSE: 100, THICK: 100 }])
     assert.ok(Math.min(...perform(options, 20).flatMap((x) => x.gaps)) > corner, JSON.stringify(options));
 });
-test("brackets slam shut at 45 degrees on the 1, and only slide on other beats", () => {
-  const f = perform({ SCENE: "bracket", TWIST: "line", SPIN: 50 }).filter((x) => x.t > 10 && x.t < 18 && x.section === "groove");
-  const lean = (x) => Math.abs((x.angle * 180) / Math.PI), on = f.filter((x) => x.one && x.beat > 0.25 && x.beat < 0.5), other = f.filter((x) => !x.one && x.beat > 0.5 && x.beat < 0.7);
-  assert.ok(on.length > 5 && on.every((x) => x.gap < 0.12 && Math.abs(lean(x) - 45) < 5), JSON.stringify(on.map((x) => [x.gap, lean(x)])));
-  assert.ok(Math.max(...other.map((x) => x.gap)) > 0.8);
+test("brackets slam shut on the 1 at any angle, sometimes without turning, and don't stay at one angle", () => {
+  const all = perform({ SCENE: "bracket", TWIST: "line" }), f = all.filter((x) => x.t > 6 && x.section === "groove"), deg = (x) => (x.lean * 180) / Math.PI;
+  const slams = [];
+  for (let i = 1; i < all.length; i++) if (f.includes(all[i]) && all[i].one && all[i].beat > 0.2 && all[i - 1].beat <= 0.2) slams.push([all[i], all[i - Math.round(30 * 0.43)]]); // and most of a beat earlier
+  assert.ok(slams.length >= 4 && slams.every(([x]) => x.gap < 0.15), JSON.stringify(slams.map(([x]) => x.gap)));
+  const turned = slams.map(([x, was]) => Math.abs(deg(x) - deg(was)));
+  assert.ok(turned.some((d) => d < 1), "never in place: " + turned);
+  assert.ok(new Set(slams.map(([x]) => Math.round(deg(x) / 10))).size >= 2, "always the same angle");
+  assert.ok(Math.max(...f.filter((x) => !x.one && x.beat > 0.5 && x.beat < 0.7).map((x) => x.gap)) > 0.8);
 });
 test("movement is even: no more jumping from frame to frame than the music asks for", () => {
   const f = perform({ SCENE: "square", TWIST: "line" }, 60).filter((x) => x.t > 10 && x.t < 17), uneven = [];

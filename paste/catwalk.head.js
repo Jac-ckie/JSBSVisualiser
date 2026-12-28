@@ -14,6 +14,7 @@ const CLOSE = 65; // Close in on the beat, 0 to 100 | 0 stays open, 100 closes a
 const TRAVEL = 50; // Forward speed, 0 to 100 | 0 stands still, 100 is twice as fast as normal.
 const TWIST = "auto"; // Turn between layers: auto = Follow the music, line = In line, spiral = Spiral, quarter = Quarter turns, opposite = Opposite, own = Choose
 const TWISTBY = 30; // How far, 0 to 180, if TWIST is own | In degrees: 0 is in line, 180 is opposite.
+const WAVES = 30; // Waviness, 0 to 100 | How much the water ripples, the camera sways and beats run down the row. 0 is still.
 // --- Shapes ---
 const OPENING = 120; // Chevron angle, 60 to 170 | In degrees: 60 is sharp, 170 is almost flat.
 const FLEX = 45; // Bend with the music, 0 to 100 | 0 is stiff, 100 folds a lot on a big beat.
