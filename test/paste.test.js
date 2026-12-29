@@ -68,7 +68,7 @@ function perform(options = {}, fps = 30) {
     const v = { t, dt: 1 / fps, rate: 44100, playing: true, raw: { mono: raw }, track: { title: "A", position: t } }, m = show.hear(v);
     show.direct(v, m, show.stage);
     const S = show.stage;
-    frames.push({ t, shot: S.shot, cam: [...S.cam], look: S.beam.look, power: S.beam.power, line: [...S.beam.line], reach: S.layers.map((l) => (l.kind === "triangle" ? (2 * l.size + 0.42) / Math.SQRT2 : l.kind === "ring" ? (l.size + 0.36) / Math.SQRT2 : l.kind === "iris" ? (l.tip + 0.08) / Math.SQRT2 : l.kind === "star" ? Math.hypot(l.tip + 0.4, 0.3) / Math.SQRT2 : l.kind === "square" ? l.size + 0.36 : l.kind === "bracket" ? Math.hypot(l.size + l.gap + 0.36, l.size + 0.36) / Math.SQRT2 : (l.size + 0.36 / Math.sin(l.half)) / Math.SQRT2) * Math.SQRT2), gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, whirl: S.whirl, rush: S.rush, busy: S.busy / 8, gone: S.id + S.travel, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, roam: [...S.roam], move: S.move, clock: S.clock, mix: S.mix, risen: S.risen, beam: S.beam.power, sticks: S.layers.map((l) => l.stick && { ...l.stick }), layerZ: S.layers.map((l) => l.z), tip: S.layers[2].tip, gap: S.layers[2].gap, lean: (S.layers[2].lean * Math.PI) / 180, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
+    frames.push({ t, shot: S.shot, cam: [...S.cam], look: S.beam.look, power: S.beam.power, line: [...S.beam.line], reach: S.layers.map((l) => (l.kind === "bar" ? Math.hypot(l.size + 0.36, l.tip + 0.06) / Math.SQRT2 : l.kind === "arc" ? (l.size + 0.36) / Math.SQRT2 : l.kind === "triangle" ? (2 * l.size + 0.42) / Math.SQRT2 : l.kind === "ring" ? (l.size + 0.36) / Math.SQRT2 : l.kind === "iris" ? (l.tip + 0.08) / Math.SQRT2 : l.kind === "star" ? Math.hypot(l.tip + 0.4, 0.3) / Math.SQRT2 : l.kind === "square" ? l.size + 0.36 : l.kind === "bracket" ? Math.hypot(l.size + l.gap + 0.36, l.size + 0.36) / Math.SQRT2 : (l.size + 0.36 / Math.sin(l.half)) / Math.SQRT2) * Math.SQRT2), gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, whirl: S.whirl, rush: S.rush, busy: S.busy / 8, gone: S.id + S.travel, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, roam: [...S.roam], move: S.move, clock: S.clock, mix: S.mix, risen: S.risen, beam: S.beam.power, sticks: S.layers.map((l) => l.stick && { ...l.stick }), layerZ: S.layers.map((l) => l.z), tip: S.layers[2].tip, gap: S.layers[2].gap, lean: (S.layers[2].lean * Math.PI) / 180, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
   }
   return frames;
 }
@@ -78,7 +78,7 @@ test("scenes only change on the 1 of a bar or on a drop, and a drop lands on opp
   assert.ok(turns.every((x) => x.bar || x.drop), "in the middle of a bar");
   const drop = f.find((x) => x.drop);
   assert.ok(drop && turns.includes(drop));
-  assert.equal(drop.wish, { square: 45, chevron: 180, bracket: 90, star: 36, triangle: 60, ring: 60, iris: 22.5 }[drop.scene]);
+  assert.equal(drop.wish, { square: 45, chevron: 180, bracket: 90, star: 36, triangle: 60, ring: 60, iris: 22.5, arc: 180, bar: 180 }[drop.scene]);
   assert.ok(f.every((x) => x.layers.flat().every(Number.isFinite)));
 });
 test("shapes are smallest on the 1, and options are obeyed", () => {
@@ -97,11 +97,11 @@ test("stars shrink on the 1, spin, and their points push out as they close", () 
 });
 test("no light or block ever touches the catwalk, however the options are set", () => {
   const corner = Math.hypot(0.8, 0.56); // from the middle they turn around
-  for (const options of [{}, { SCENE: "square", CLOSE: 150 }, { SCENE: "chevron", CLOSE: 150, OPENING: 60, FLEX: 45, THICK: 2.5 }, { SCENE: "bracket", CLOSE: 150, THICK: 2.5 }, { SCENE: "star", CLOSE: 150, THICK: 2.5 }, { SCENE: "triangle", CLOSE: 150, THICK: 2.5 }, { SCENE: "ring", CLOSE: 150, THICK: 2.5 }, { SCENE: "iris", CLOSE: 150, THICK: 2.5 }])
+  for (const options of [{}, { SCENE: "square", CLOSE: 150 }, { SCENE: "chevron", CLOSE: 150, OPENING: 60, FLEX: 45, THICK: 2.5 }, { SCENE: "bracket", CLOSE: 150, THICK: 2.5 }, { SCENE: "star", CLOSE: 150, THICK: 2.5 }, { SCENE: "triangle", CLOSE: 150, THICK: 2.5 }, { SCENE: "ring", CLOSE: 150, THICK: 2.5 }, { SCENE: "iris", CLOSE: 150, THICK: 2.5 }, { SCENE: "arc", ARC: 300, CLOSE: 150, THICK: 2.5 }, { SCENE: "bar", CLOSE: 150, THICK: 2.5 }])
     assert.ok(Math.min(...perform(options, 20).flatMap((x) => x.gaps)) > corner, JSON.stringify(options));
 });
 test("no light ever reaches the light tracks, not even on a drop", () => {
-  for (const SCENE of ["square", "chevron", "bracket", "star", "triangle", "ring", "iris"]) for (const STAGE of ["still", "moving"]) for (const f of perform({ SCENE, STAGE, MIX: false }, 20)) {
+  for (const SCENE of ["square", "chevron", "bracket", "star", "triangle", "ring", "iris", "arc", "bar"]) for (const STAGE of ["still", "moving"]) for (const f of perform({ SCENE, STAGE, MIX: false }, 20)) {
     const [x, y] = catwalk.match(/^let TRACK = \[([\d., ]+)\]/m)[1].split(",").map(Number), away = Math.hypot(x, y - 0.5), [, apart, count] = f.line, wide = f.look === "ring" ? apart : (apart * (count - 1)) / 2;
     assert.ok(Math.max(...f.reach) < away - wide, `${SCENE} at ${f.t}`);
     assert.ok(x + wide < 3.55, "into the hall");

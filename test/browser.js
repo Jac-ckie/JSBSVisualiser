@@ -55,6 +55,8 @@ const check = async (name, f) => {
   try { await f(); console.log("ok    ", name); } catch (e) { process.exitCode = 1; console.log("not ok", name, "\n   ", e.message); } };
 
 now = "looks";
+// The usual limit for a frame: without a graphics card the first few are slow.
+await page.evaluate(() => { engine.patience = 4000; });
 const examples = JSON.parse(read("fixture-examples.json"));
 const catwalk = readFileSync(new URL("../dist/catwalk.js", import.meta.url), "utf8");
 for (const beams of ["lasers", "soft"]) await check(`catwalk with beams: ${beams}`, async () => {
@@ -67,7 +69,7 @@ for (const camera of ["outleft", "above", "below"]) await check(`catwalk from ou
   await drawn();
   assert.ok((await shot(`catwalk-${camera}`)) > 200);
 });
-for (const scene of ["square", "chevron", "bracket", "star", "triangle", "ring", "iris"]) await check(`catwalk: ${scene}`, async () => {
+for (const scene of ["square", "chevron", "bracket", "star", "triangle", "ring", "iris", "arc", "bar"]) await check(`catwalk: ${scene}`, async () => {
   for (const debug of ["false", "true"]) {
     assert.deepEqual(await run(catwalk.replace('SCENE = "auto"', `SCENE = "${scene}"`).replace("DEBUG = false", "DEBUG = " + debug), 1500), []);
     await drawn();
@@ -104,6 +106,7 @@ await check("Stage Lights runs as it is, with WebGL", async () => {
   assert.ok(await page.evaluate(() => took.length > 10), "frames were drawn");
 });
 now = "safety";
+await page.evaluate(() => { engine.patience = 1500; });
 await check("v knows the beat", async () => {
   // Without a network, an error is a way to say something.
   await page.evaluate(() => { restart(); engine.setPosition(0); });

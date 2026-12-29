@@ -3,7 +3,7 @@
 // turned from the next.
 
 // --- Show (open) ---
-const SCENE = "auto"; // Shapes: auto = Change with the music, square = Squares, chevron = Chevrons, bracket = Brackets, star = Stars, triangle = Triangles, ring = Broken rings, iris = Aperture
+const SCENE = "auto"; // Shapes: auto = Change with the music, square = Squares, chevron = Chevrons, bracket = Brackets, star = Stars, triangle = Triangles, ring = Broken rings, iris = Aperture, arc = Half circles, bar = Bars
 const CAMERA = "auto"; // Camera: auto = Change with the music, inside = Inside: changing, outside = Outside: changing, centre = Inside: centre, low = Inside: low, high = Inside: high, left = Inside: tilted left, right = Inside: tilted right, side = Inside: near the edge, outleft = Outside: left, outright = Outside: right, above = Outside: above, below = Outside: below
 const FLOOR = "auto"; // Catwalk floor: auto = Change with the music, mirror = Mirror, water = Water, glass = Glass, solid = Solid
 const GROUND = "auto"; // Below the catwalk: auto = Change with the music, haze = Haze, sea = Water, empty = Nothing
@@ -33,6 +33,7 @@ const THICK = 1; // Line thickness (times normal), 0.4 to 2.5
 const BLOCKS = "both"; // Dark blocks: both = Behind the lights and around them, lights = Only behind the lights, hall = Only around them, none = None
 const OPENING = 120; // Chevron angle (degrees), 60 to 170, if SCENE is auto or chevron | 60 is sharp, 170 is almost flat.
 const FLEX = 20; // Chevron bend on the beat (degrees), 0 to 45, if SCENE is auto or chevron | How much smaller the angle gets on a strong beat. 0 is stiff.
+const ARC = 180; // Half circle angle (degrees), 60 to 300, if SCENE is auto or arc | How much of the circle there is. 180 is exactly half.
 const POINTS = 1.7; // Star point length (times the inside), 1.4 to 2, if SCENE is auto or star | How far the points reach, compared with the notches between them. They push out further on the beat.
 // --- Light (folded) ---
 const GLOW = 1; // Glow (times normal), 0 to 2.5 | 0 is bare lines, 2 is twice as much.

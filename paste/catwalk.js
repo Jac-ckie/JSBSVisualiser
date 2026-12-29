@@ -26,6 +26,9 @@ const scenes = {
   ring: { shape: 5, open: 2.1, shut: 1.12, same: 120, notch: 30, drift: 9, calm: [0, 10, -8, 16], groove: [20, -30, 40, 0, 60, -12], build: [20, 60], drop: [60, 30, 40, -30], spiral: 20, quarter: 30, opposite: 60 },
   // A round shutter of eight blades. The outside stays, the opening twists shut.
   iris: { shape: 6, open: 1.8, shut: 1.08, same: 45, notch: 11.25, drift: 3, calm: [0, 3, -2, 5], groove: [5, -7, 9, 0, 22.5, -4], build: [5, 22.5], drop: [22.5, 11.25, 15, -11.25], spiral: 5, quarter: 11.25, opposite: 22.5 },
+  // One piece per layer, like the chevrons: part of a circle, and a straight bar.
+  arc: { shape: 7, open: 2.1, shut: 1.12, same: 360, notch: 22.5, drift: 14, calm: [0, 15, -10, 24], groove: [30, -45, 60, 0, -72, 20, 180], build: [30, 180], drop: [180, 90, 120, -60], spiral: 30 },
+  bar: { shape: 8, open: 2.2, shut: 1.1, same: 360, notch: 22.5, drift: 14, calm: [0, 15, -10, 24], groove: [30, -45, 60, 0, -72, 20, 180], build: [30, 180], drop: [180, 90, 120, -60], spiral: 30 },
   // These don't spin. They slide in and out, and slam shut on a big beat at whatever angle they are. Now and then
   // they turn to another angle, before a slam or along with it, and stay there.
   bracket: { shape: 2, open: 1.3, shut: 1.08, same: 180, notch: 0, drift: 3, calm: [0, 10, 45, -15], groove: [0, 45, 90, -15, 30], build: [0, 90], drop: [90, 0, 45, -30], spiral: 12, slam: true, turns: [45, -45, 90, 45, -22.5, -45], gap: 1.1 },
@@ -367,9 +370,11 @@ function place(v, m, s, layer, i, dt, dropped) {
   // Nothing opens as far as the light tracks. Brackets stop sliding out, a star stops growing, first with its points.
   if (scene.shape === 2) layer.gap = Math.min(layer.gap, Math.sqrt(3.95 ** 2 - (layer.size + 0.36) ** 2) - layer.size - 0.36);
   if (scene.shape === 3) { layer.size = Math.max(least, Math.min(layer.size, 2.3)); layer.tip = Math.min(3.4, layer.size * (s.set.points + 0.4 * Math.min(1, shut) + 0.2 * kick)); }
-  if (scene.shape === 4) { layer.size = Math.max(least, Math.min(layer.size, 1.68)); layer.tip = 0; }
+  if (scene.shape === 4) { layer.size = Math.max(least, Math.min(layer.size, 1.68)); layer.tip = Math.sqrt(3) * layer.size; }
   if (scene.shape === 5) { layer.size = Math.min(layer.size, 3.3); layer.tip = 0.06 + 0.3 * (1 - Math.min(1, shut)); } // half a gap, as an angle
   if (scene.shape === 6) { layer.size = Math.min(layer.size, 2.5); layer.tip = Math.max(2.75, layer.size + 0.8); layer.angle += 0.5 * Math.min(1, shut); }
+  if (scene.shape === 7) { layer.size = Math.min(layer.size, 3.3); layer.tip = Math.PI - (ARC * TAU) / 720; layer.angle += TAU / 2; } // half of what's missing
+  if (scene.shape === 8) { layer.size = Math.min(layer.size, 3); layer.tip = 1.6; } // half its length
   layer.there = STAGE === "still" ? 1 : clamp((LAYERS - i - 1 + s.travel) / 0.6);
   layer.light = layer.grow * (0.42 + 0.3 * s.energy + 1.1 * kick + 0.5 * beat * s.sure + 0.8 * s.burst) * (v.playing ? 1 : 0.5) * (STAGE === "still" ? clamp((near - 0.4) / 0.9) : clamp((near - 0.8) / 2)) * clamp((LAYERS + 0.4 - i - 1 + s.travel) / 2);
   layer.white = clamp(0.5 * kick + 0.7 * s.burst);
@@ -413,13 +418,14 @@ vec4 starred(vec2 p, float s, float tip) {
   p.x = abs(p.x); p -= 2.0 * max(dot(a, p), 0.0) * a; p -= 2.0 * max(dot(b, p), 0.0) * b; p.x = abs(p.x);
   return vec4(p.x, p.y - tip, s * 0.587785, s * 0.809017 - tip);
 }
-// Triangle, ring and shutter: the light, or the solid piece that carries it. All are the same all the way round, so
-// it's enough to know one of their 3 or 8 parts, the one that points up.
+// Triangle, ring, shutter, part of a circle and bar: the light, or the solid piece that carries it. The first three are
+// the same all the way round, so it's enough to know one of their 3 or 8 parts, the one that points up. A part of a
+// circle is a ring with one gap, and a bar is one side of a triangle.
 float rounded(vec2 p, float s, vec4 f, bool solid) {
   const float mid = 0.1525, thin = 0.2075;
-  bool shutter = f.x > 5.5;
-  float r = max(length(p), 1e-4), part = shutter ? 0.7853982 : 2.0943951, round_ = atan(p.x, p.y), a = mod(round_ + 0.5 * part, part) - 0.5 * part;
-  if (f.x > 4.5 && !shutter) {
+  bool shutter = f.x > 5.5 && f.x < 6.5, single = f.x > 6.5;
+  float r = max(length(p), 1e-4), part = shutter ? 0.7853982 : single ? 6.2831853 : 2.0943951, round_ = atan(p.x, p.y), a = mod(round_ + 0.5 * part, part) - 0.5 * part;
+  if (f.x > 4.5 && f.x < 7.5 && !shutter) {
     a = abs(a);
     if (solid) return max(abs(r - s - mid) - thin, 0.02 - r * sin(clamp(a - f.y, -1.5, 1.5)));
     return a > f.y ? abs(r - s) : length(r * vec2(sin(a), cos(a)) - s * vec2(sin(f.y), cos(f.y)));
@@ -430,7 +436,7 @@ float rounded(vec2 p, float s, vec4 f, bool solid) {
     if (solid) return max(max(s - 0.055 - q.y, r - f.y - 0.08), 0.045 - abs(d + 0.11)); // with a gap along every line
     return min(length(vec2(max(abs(q.x) - 0.4142136 * s, 0.0), q.y - s)), length(vec2(d, max(r - f.y, 0.0) + max(s - r, 0.0))));
   }
-  return solid ? max(abs(q.y - s - mid) - thin, r - 2.0 * s - 0.42) : length(vec2(max(abs(q.x) - 1.7320508 * s, 0.0), q.y - s));
+  return solid ? max(abs(q.y - s - mid) - thin, single ? abs(q.x) - f.y - 0.06 : r - 2.0 * s - 0.42) : length(vec2(max(abs(q.x) - f.y, 0.0), q.y - s));
 }
 float outline(vec2 p, float s, vec4 f) {
   if (f.x > 3.5) return rounded(p, s, f, false);
