@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { compile } from "../src/index.js";
+import { compile, fitAll, visible } from "../src/index.js";
 import { song, agreement } from "./music.js";
 const code = readFileSync(new URL("../dist/music-brain.js", import.meta.url), "utf8"), made = compile(code);
 
@@ -48,6 +48,12 @@ test("the catwalk's options all make sense to the box", () => {
   const plain = [...catwalk.matchAll(/^const (\w+) = (-?[\d.]+|"[^"]*"|`[^`$]*`|true|false)[;,]/gm)].map((m) => m[1]);
   assert.deepEqual(plain.filter((n) => !c.options.some((o) => o.name === n)), []);
   for (const o of c.options) assert.ok(typeof o.value !== "number" || o.max > o.min, o.name + " needs a slider");
+  // A comma inside a choice's label would split it into two choices, one of which means nothing.
+  for (const o of c.options) for (const x of o.choices ?? []) assert.match(String(x.value), /^[a-z\d]+$/, o.name);
+  assert.ok(c.options.every((o) => o.group.foldable), "a section that can't be folded");
+  assert.deepEqual([...new Set(c.options.filter((o) => o.group.open).map((o) => o.group.name))], ["Show", "Colours"]);
+  const shown = (values) => visible(c.options, { ...fitAll(c.options), ...values });
+  assert.ok(shown({}).includes("OPENING") && !shown({ SCENE: "square" }).includes("OPENING") && !shown({ BEAMS: "off" }).includes("BEAMPOWER"));
 });
 /** The director without a picture: what it decides through a song with a build-up and a drop. */
 function perform(options = {}, fps = 30) {
