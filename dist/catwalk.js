@@ -10,37 +10,37 @@ const GROUND = "auto"; // Below the catwalk: auto = Change with the music, haze 
 const STAGE = "still"; // Stage: still = Stands still while the camera moves, moving = Glides towards you
 const MIX = true; // Random mix of light tracks, sticks and monolith | Shows any combination of the three, sometimes none, and changes it along with the shapes. Off shows all of them. What you turn off yourself stays off.
 const MONOLITH = true; // Monolith at the end of the catwalk | A small black block. Its lines show the sound, low notes at the bottom.
-const STICKS = 50; // Light sticks, 0 to 100 | How many dive in under the catwalk and stick in the ground. 0 is none.
-const DROPRATE = 50; // How often sticks drop, 0 to 100 | 0 is only on a drop in the music, 100 is all the time.
-const PACE = 50; // How often it all changes, 0 to 100 | 0 is rarely, 100 is all the time. Whatever you pick above stays.
+const STICKS = 5; // Most light sticks at once, 0 to 10 | They dive in under the catwalk and stick in the ground. A drop brings them all, calm parts have about half.
+const DROPRATE = 1; // Sticks dropping per bar, 0 to 4.5 | The oldest sinks away to make room. 0.5 is one every two bars, 0 is only on a drop in the music.
+const STAY = 32; // Beats until the shapes change, 8 to 128 | 32 beats are 8 bars, about 15 seconds in dance music. A new part of the song or a drop can change them sooner. Whatever you pick above stays.
 // --- Colours (open) ---
 const COLOURS = "cover"; // Colours: cover = Album cover, shuffle = New pair with every song, theme = Player's colour, own = Choose | Songs without a cover get a pair.
 const FIRST = "#ff3b6b"; // First colour, if COLOURS is own
 const SECOND = "#38c6ff"; // Second colour, if COLOURS is own
 const SWAP = true; // Swap the two colours on a drop
 // --- Movement (folded) ---
-const TRAVEL = 50; // Movement speed, 0 to 100 | Of the camera, or of the stage if that moves. 0 stands still, 100 is twice as fast. The music varies it from there.
-const SPIN = 50; // Spin speed, 0 to 100 | 0 stands still, 100 is twice as fast. Brackets only turn now and then.
+const TRAVEL = 1; // Movement speed (times normal), 0 to 2.5 | Of the camera, or of the stage if that moves. 0 stands still, 2 is twice as fast. The music varies it from there.
+const SPIN = 1; // Spin speed (times normal), 0 to 2.5 | Normal is 11 to 30 degrees per beat, depending on the shape. 0 stands still, 2 is twice as fast. Brackets only turn now and then.
 const WAY = "auto"; // Spin direction: auto = Change with the music, left = Always anticlockwise, right = Always clockwise
-const VARY = 50; // Speed changes with the music, 0 to 100 | 0 keeps both speeds steady, 100 makes big differences between styles and parts of a song.
-const CLOSE = 65; // Close in on the beat, 0 to 100 | 0 stays open, 100 closes as far as the catwalk allows.
+const VARY = 1; // Speed changes with the music (times normal), 0 to 2.5 | At 1 shapes spin roughly 6 times as fast on a drop as in a calm part, at 0.5 about 2.5 times. 0 keeps the speed steady.
+const CLOSE = 100; // Close in on the beat (%), 0 to 150 | How far the shapes close on the strongest beats. 100 is all the way, 150 is all the way on weaker beats too, 0 stays open.
 const TWIST = "auto"; // Turn between layers: auto = Follow the music, line = In line, spiral = Spiral, quarter = Quarter turns, opposite = Opposite, own = Choose
-const TWISTBY = 30; // Degrees between layers, 0 to 180, if TWIST is own | 0 is in line, 180 is opposite.
-const WAVES = 30; // Waviness, 0 to 100 | How much the water ripples, the camera sways and beats run down the row. 0 is still.
+const TWISTBY = 30; // Turn between layers (degrees), 0 to 180, if TWIST is own | 0 is in line, 180 is opposite.
+const WAVES = 1; // Waviness (times normal), 0 to 2.5 | How much the water ripples, the camera sways and beats run down the row. 0 is still.
 // --- Shapes (folded) ---
-const DENSITY = 50; // Shape density, 0 to 100 | How close together the spinning shapes are. 0 is half as many, 100 is one and a half times as many and needs a faster computer.
-const THICK = 25; // Line thickness, 0 to 100 | 0 is hair-thin, 100 is chunky.
+const ROW = 14; // Shapes in the row, 7 to 22 | The row is always as long, so more shapes are closer together. More than 14 needs a faster computer.
+const THICK = 1; // Line thickness (times normal), 0.4 to 2.5
 const BLOCKS = "both"; // Dark blocks: both = Behind the lights and around them, lights = Only behind the lights, hall = Only around them, none = None
-const OPENING = 120; // Chevron angle, 60 to 170, if SCENE is auto or chevron | In degrees: 60 is sharp, 170 is almost flat.
-const FLEX = 45; // Chevrons bend on the beat, 0 to 100, if SCENE is auto or chevron | 0 is stiff, 100 folds a lot on a big beat.
-const POINTS = 50; // Star points, 0 to 100, if SCENE is auto or star | 0 is blunt, 100 is sharp. They push out further on the beat.
+const OPENING = 120; // Chevron angle (degrees), 60 to 170, if SCENE is auto or chevron | 60 is sharp, 170 is almost flat.
+const FLEX = 20; // Chevron bend on the beat (degrees), 0 to 45, if SCENE is auto or chevron | How much smaller the angle gets on a strong beat. 0 is stiff.
+const POINTS = 1.7; // Star point length (times the inside), 1.4 to 2, if SCENE is auto or star | How far the points reach, compared with the notches between them. They push out further on the beat.
 // --- Light (folded) ---
-const GLOW = 50; // Glow, 0 to 100 | 0 is bare lines, 100 is very hazy.
+const GLOW = 1; // Glow (times normal), 0 to 2.5 | 0 is bare lines, 2 is twice as much.
 const BEAMS = "auto"; // Light tracks: auto = Follow the music, lasers = Only lasers, soft = Only a soft glow, off = Off | Along the catwalk, high up on both sides. Following the music means lasers when it's loud and a soft glow when it's calm.
-const BEAMPOWER = 50; // Light track strength, 0 to 100, if BEAMS is auto or lasers or soft | 0 is invisible, 100 is twice as bright as normal.
-const MIRROR = 80; // Reflections, 0 to 100 | 0 is none, 100 is a perfect mirror.
-const HAZE = 60; // Haze below, 0 to 100, if GROUND is auto or haze or sea | 0 is clear, 100 is thick.
-const FLASH = 50; // Flash on a drop, 0 to 100 | 0 is none. Turn it down if flashing lights bother you.
+const BEAMPOWER = 1; // Light track brightness (times normal), 0 to 2.5, if BEAMS is auto or lasers or soft
+const MIRROR = 80; // Reflections (%), 0 to 100 | How much light the catwalk and the water reflect at a flat angle. 100 is a perfect mirror.
+const HAZE = 1; // Haze below (times normal), 0 to 2.5, if GROUND is auto or haze or sea | 0 is clear.
+const FLASH = 1; // Flash on a drop (times normal), 0 to 2 | 0 is none. Turn it down if flashing lights bother you.
 // --- Listening (folded) ---
 const GENRE = "auto"; // Music style: auto = The track's genre, off = No style, house = House and dance, techno = Techno, trance = Trance, dnb = Drum and bass, bass = Dubstep and trap, synth = Synthwave and electro, pop = Pop, hiphop = Hip-hop, rnb = R&B and soul, funk = Funk and disco, rock = Rock, punk = Punk, metal = Metal, latin = Latin and Afro, reggae = Reggae and dub, lofi = Lo-fi and downtempo, acoustic = Folk and country and blues, jazz = Jazz, classical = Classical, cinema = Soundtracks, ambient = Ambient | Without a genre in the track, it goes by how the music sounds.
 const BAR = "auto"; // Beats in a bar: auto = Work it out, 3 = 3 (waltz), 4 = 4 (most songs), 5 = 5, 6 = 6, 7 = 7 | If a song is counted wrong, set it here.
@@ -986,7 +986,7 @@ function understand(v, s, events) {
 // ---- The show: numbers ----
 // With let, because the box turns every const with a plain value into a setting.
 // How far apart the layers are, and how many fit. Closer together, everything between one and the next gets thinner.
-let GAP = DENSITY < 50 ? 4.4 - (DENSITY / 50) * 2.2 : 2.2 - (DENSITY / 50 - 1) * 0.8, LAYERS = Math.floor(30.8 / GAP + 0.01), SLIM = Math.min(1, GAP / 2.2);
+let LAYERS = ROW, GAP = 30.8 / LAYERS, SLIM = Math.min(1, GAP / 2.2);
 let WIDE = 0.8, MIDDLE = 0.5, TAU = Math.PI * 2; // everything turns around a point just above the catwalk
 let CLEAR = Math.hypot(WIDE, MIDDLE + 0.06) + 0.08; // from there past the catwalk's corners: nothing comes closer
 let TRACK = [3.25, 3.35]; // the light tracks: how far to the side and how high. Outside the lights, inside the hall
@@ -997,7 +997,7 @@ const smooth = (x) => { const k = clamp(x); return k * k * (3 - 2 * k); };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 // The settings, from what the sliders say to what the show needs.
-const set = () => ({ spin: SPIN / 50, close: CLOSE / 65, travel: TRAVEL / 50, flex: FLEX * 0.45, points: POINTS / 100, thick: 0.4 + THICK * 0.024, glow: GLOW / 50, mirror: MIRROR / 100, haze: HAZE / 100, flash: FLASH / 100, waves: WAVES / 100, beams: BEAMPOWER / 50, vary: VARY / 50, stay: Math.round((128 * 0.0625 ** (PACE / 100)) / 4) * 4 });
+const set = () => ({ spin: SPIN, close: CLOSE / 100, travel: TRAVEL, flex: FLEX, points: POINTS, thick: THICK, glow: GLOW, mirror: MIRROR / 100, haze: 0.6 * HAZE, flash: 0.5 * FLASH, waves: 0.3 * WAVES, beams: BEAMPOWER, vary: VARY, stay: STAY });
 const floors = ["mirror", "water", "glass", "solid"], grounds = ["haze", "sea", "empty"];
 // A scene is a shape (its number in the shader), its size open and closed, after how many degrees it looks the same
 // again, how far a beat turns it, and how far apart the layers can be turned in each part of a song.
@@ -1249,7 +1249,7 @@ function direct(v, m, s) {
 /** Long sticks that dive in from high up on one side, pass under the catwalk and stick in the ground. Each has the gap
  * between a layer and the blocks behind it to itself, so it never meets anything. They land on a beat. */
 function sticks(m, s, dropped) {
-  const most = !(s.mix & 2) ? 0 : Math.round((STICKS / 100) * 8 * ({ silent: 0, calm: 0.5, breakdown: 0.5, build: 0, drop: 1.25 }[m.section] ?? 1));
+  const most = !(s.mix & 2) ? 0 : Math.round(STICKS * ({ silent: 0, calm: 0.5, breakdown: 0.5, build: 0, drop: 1 }[m.section] ?? 0.8));
   for (const layer of s.layers) {
     const k = layer.stick;
     if (!k) continue;
@@ -1259,7 +1259,7 @@ function sticks(m, s, dropped) {
       k.shift = 15 * (1 - (1 - ahead) ** 2); k.there = ahead < 1; // faster and faster
       if (ahead === 0) k.hit = s.time;
     } else if (k.out !== null) { // the ground swallows it
-      const x = (s.time - k.out) / (3 * m.beat.period);
+      const x = Math.max(0, s.time - k.out) / (3 * m.beat.period);
       k.shift = -16 * x * x;
       if (x >= 1) layer.stick = null;
     }
@@ -1268,14 +1268,15 @@ function sticks(m, s, dropped) {
   }
   if (!m.bar.on && !dropped) return;
   const stuck = s.layers.filter((l) => l.stick && l.stick.out === null).map((l) => l.stick), moving = STAGE !== "still", roll = (n) => m.random(m.bar.count * 9 + n + 900);
-  // How often: twice as much with every 25 on the slider.
-  const rate = DROPRATE > 0 ? 2 ** ((DROPRATE - 50) / 25) : 0, short = most - stuck.length;
-  s.due = Math.min(s.due + rate * (s.energy > 0.6 ? 2 : 1), 8);
-  const now = Math.max(0, dropped ? short : Math.min(short, Math.floor(s.due + 0.01)));
-  s.due = dropped || short <= 0 ? 0 : s.due - now;
+  const old = stuck.filter((k) => k.hit !== null).sort((a, b) => a.hit - b.hit), room = most - stuck.length; // the oldest make room
+  s.due = Math.min(s.due + DROPRATE, most);
+  const now = Math.max(0, dropped ? room : Math.min(Math.floor(s.due + 0.01), room + old.length));
+  s.due = dropped ? 0 : s.due - now;
+  old.slice(0, Math.max(0, now - room)).forEach((k, n) => { k.out = s.time + 0.3 * n * m.beat.period; });
   const first = Math.round((moving ? 8.8 : 4.4) / GAP), last = Math.round(26.4 / GAP);
   for (let n = 0; n < now; n++) {
-    const free = s.layers.filter((_, i) => i >= first && i < last && (GAP > 3 ? [i] : [i - 1, i, i + 1]).every((j) => !s.layers[j]?.stick));
+    const empty = s.layers.filter((l, i) => i >= first && i < last && !l.stick), apart = empty.filter((l) => { const i = s.layers.indexOf(l); return !s.layers[i - 1]?.stick && !s.layers[i + 1]?.stick; });
+    const free = apart.length ? apart : empty; // not next to each other, while there's room
     if (!free.length) break;
     s.sided = -s.sided;
     const lean = mix(0.75, 0.9, roll(n * 4)), by = mix(1.5, 2.1, roll(n * 4 + 1)); // how steep, and how far from the catwalk's middle
@@ -1283,9 +1284,6 @@ function sticks(m, s, dropped) {
     const long = Math.min((4.8 + foot) / Math.cos(lean), mix(8.6, 10.5, roll(n * 4 + 2)));
     free[Math.floor(roll(n * 4 + 3) * free.length)].stick = { side: s.sided, lean, angle: lean, foot, long, shift: 15, there: false, hit: null, out: null, land: dropped ? Math.round(s.clock) + 1 + 0.5 * n : Math.round(s.clock) + s.long + (now > 2 ? Math.round((2 * s.long * n) / now) / 2 : 2 * n) };
   }
-  if (dropped) return;
-  const old = stuck.filter((k) => k.hit !== null).sort((a, b) => a.hit - b.hit); // the oldest go first
-  old.slice(0, s.mix & 2 ? Math.max(1, Math.round(rate)) : 99).forEach((k, n) => { if (n < -short || (short <= 0 && rate > 0 && s.time - k.hit > (28 / rate) * m.beat.period)) k.out = s.time; });
 }
 /** 1 when shut, 0 when open. Closes just before the beat, so it lands on it, then lets go. */
 function squeeze(s, at) { // at: beats ago
@@ -1353,7 +1351,7 @@ function place(v, m, s, layer, i, dt, dropped) {
   layer.size = Math.max(least, STAGE === "still" ? 0 : mix(1.9, 0, clamp((near - 1) / 3)), mix(scene.open, scene.shut, shut) * (1 + 0.45 * s.burst * (1 - i / LAYERS)) * (1.3 - 0.3 * layer.grow));
   // Nothing opens as far as the light tracks. Brackets stop sliding out, a star stops growing, first with its points.
   if (scene.shape === 2) layer.gap = Math.min(layer.gap, Math.sqrt(3.95 ** 2 - (layer.size + 0.36) ** 2) - layer.size - 0.36);
-  if (scene.shape === 3) { layer.size = Math.max(least, Math.min(layer.size, 2.3)); layer.tip = Math.min(3.4, layer.size * (mix(1.4, 1.95, s.set.points) + 0.4 * Math.min(1, shut) + 0.2 * kick)); }
+  if (scene.shape === 3) { layer.size = Math.max(least, Math.min(layer.size, 2.3)); layer.tip = Math.min(3.4, layer.size * (s.set.points + 0.4 * Math.min(1, shut) + 0.2 * kick)); }
   if (scene.shape === 4) { layer.size = Math.max(least, Math.min(layer.size, 1.68)); layer.tip = 0; }
   if (scene.shape === 5) { layer.size = Math.min(layer.size, 3.3); layer.tip = 0.06 + 0.3 * (1 - Math.min(1, shut)); } // half a gap, as an angle
   if (scene.shape === 6) { layer.size = Math.min(layer.size, 2.5); layer.tip = Math.max(2.75, layer.size + 0.8); layer.angle += 0.5 * Math.min(1, shut); }

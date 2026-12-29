@@ -1,7 +1,7 @@
 // ---- The show: numbers ----
 // With let, because the box turns every const with a plain value into a setting.
 // How far apart the layers are, and how many fit. Closer together, everything between one and the next gets thinner.
-let GAP = DENSITY < 50 ? 4.4 - (DENSITY / 50) * 2.2 : 2.2 - (DENSITY / 50 - 1) * 0.8, LAYERS = Math.floor(30.8 / GAP + 0.01), SLIM = Math.min(1, GAP / 2.2);
+let LAYERS = ROW, GAP = 30.8 / LAYERS, SLIM = Math.min(1, GAP / 2.2);
 let WIDE = 0.8, MIDDLE = 0.5, TAU = Math.PI * 2; // everything turns around a point just above the catwalk
 let CLEAR = Math.hypot(WIDE, MIDDLE + 0.06) + 0.08; // from there past the catwalk's corners: nothing comes closer
 let TRACK = [3.25, 3.35]; // the light tracks: how far to the side and how high. Outside the lights, inside the hall
@@ -12,7 +12,7 @@ const smooth = (x) => { const k = clamp(x); return k * k * (3 - 2 * k); };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 // The settings, from what the sliders say to what the show needs.
-const set = () => ({ spin: SPIN / 50, close: CLOSE / 65, travel: TRAVEL / 50, flex: FLEX * 0.45, points: POINTS / 100, thick: 0.4 + THICK * 0.024, glow: GLOW / 50, mirror: MIRROR / 100, haze: HAZE / 100, flash: FLASH / 100, waves: WAVES / 100, beams: BEAMPOWER / 50, vary: VARY / 50, stay: Math.round((128 * 0.0625 ** (PACE / 100)) / 4) * 4 });
+const set = () => ({ spin: SPIN, close: CLOSE / 100, travel: TRAVEL, flex: FLEX, points: POINTS, thick: THICK, glow: GLOW, mirror: MIRROR / 100, haze: 0.6 * HAZE, flash: 0.5 * FLASH, waves: 0.3 * WAVES, beams: BEAMPOWER, vary: VARY, stay: STAY });
 const floors = ["mirror", "water", "glass", "solid"], grounds = ["haze", "sea", "empty"];
 // A scene is a shape (its number in the shader), its size open and closed, after how many degrees it looks the same
 // again, how far a beat turns it, and how far apart the layers can be turned in each part of a song.
@@ -264,7 +264,7 @@ function direct(v, m, s) {
 /** Long sticks that dive in from high up on one side, pass under the catwalk and stick in the ground. Each has the gap
  * between a layer and the blocks behind it to itself, so it never meets anything. They land on a beat. */
 function sticks(m, s, dropped) {
-  const most = !(s.mix & 2) ? 0 : Math.round((STICKS / 100) * 8 * ({ silent: 0, calm: 0.5, breakdown: 0.5, build: 0, drop: 1.25 }[m.section] ?? 1));
+  const most = !(s.mix & 2) ? 0 : Math.round(STICKS * ({ silent: 0, calm: 0.5, breakdown: 0.5, build: 0, drop: 1 }[m.section] ?? 0.8));
   for (const layer of s.layers) {
     const k = layer.stick;
     if (!k) continue;
@@ -274,7 +274,7 @@ function sticks(m, s, dropped) {
       k.shift = 15 * (1 - (1 - ahead) ** 2); k.there = ahead < 1; // faster and faster
       if (ahead === 0) k.hit = s.time;
     } else if (k.out !== null) { // the ground swallows it
-      const x = (s.time - k.out) / (3 * m.beat.period);
+      const x = Math.max(0, s.time - k.out) / (3 * m.beat.period);
       k.shift = -16 * x * x;
       if (x >= 1) layer.stick = null;
     }
@@ -283,14 +283,15 @@ function sticks(m, s, dropped) {
   }
   if (!m.bar.on && !dropped) return;
   const stuck = s.layers.filter((l) => l.stick && l.stick.out === null).map((l) => l.stick), moving = STAGE !== "still", roll = (n) => m.random(m.bar.count * 9 + n + 900);
-  // How often: twice as much with every 25 on the slider.
-  const rate = DROPRATE > 0 ? 2 ** ((DROPRATE - 50) / 25) : 0, short = most - stuck.length;
-  s.due = Math.min(s.due + rate * (s.energy > 0.6 ? 2 : 1), 8);
-  const now = Math.max(0, dropped ? short : Math.min(short, Math.floor(s.due + 0.01)));
-  s.due = dropped || short <= 0 ? 0 : s.due - now;
+  const old = stuck.filter((k) => k.hit !== null).sort((a, b) => a.hit - b.hit), room = most - stuck.length; // the oldest make room
+  s.due = Math.min(s.due + DROPRATE, most);
+  const now = Math.max(0, dropped ? room : Math.min(Math.floor(s.due + 0.01), room + old.length));
+  s.due = dropped ? 0 : s.due - now;
+  old.slice(0, Math.max(0, now - room)).forEach((k, n) => { k.out = s.time + 0.3 * n * m.beat.period; });
   const first = Math.round((moving ? 8.8 : 4.4) / GAP), last = Math.round(26.4 / GAP);
   for (let n = 0; n < now; n++) {
-    const free = s.layers.filter((_, i) => i >= first && i < last && (GAP > 3 ? [i] : [i - 1, i, i + 1]).every((j) => !s.layers[j]?.stick));
+    const empty = s.layers.filter((l, i) => i >= first && i < last && !l.stick), apart = empty.filter((l) => { const i = s.layers.indexOf(l); return !s.layers[i - 1]?.stick && !s.layers[i + 1]?.stick; });
+    const free = apart.length ? apart : empty; // not next to each other, while there's room
     if (!free.length) break;
     s.sided = -s.sided;
     const lean = mix(0.75, 0.9, roll(n * 4)), by = mix(1.5, 2.1, roll(n * 4 + 1)); // how steep, and how far from the catwalk's middle
@@ -298,9 +299,6 @@ function sticks(m, s, dropped) {
     const long = Math.min((4.8 + foot) / Math.cos(lean), mix(8.6, 10.5, roll(n * 4 + 2)));
     free[Math.floor(roll(n * 4 + 3) * free.length)].stick = { side: s.sided, lean, angle: lean, foot, long, shift: 15, there: false, hit: null, out: null, land: dropped ? Math.round(s.clock) + 1 + 0.5 * n : Math.round(s.clock) + s.long + (now > 2 ? Math.round((2 * s.long * n) / now) / 2 : 2 * n) };
   }
-  if (dropped) return;
-  const old = stuck.filter((k) => k.hit !== null).sort((a, b) => a.hit - b.hit); // the oldest go first
-  old.slice(0, s.mix & 2 ? Math.max(1, Math.round(rate)) : 99).forEach((k, n) => { if (n < -short || (short <= 0 && rate > 0 && s.time - k.hit > (28 / rate) * m.beat.period)) k.out = s.time; });
 }
 /** 1 when shut, 0 when open. Closes just before the beat, so it lands on it, then lets go. */
 function squeeze(s, at) { // at: beats ago
@@ -368,7 +366,7 @@ function place(v, m, s, layer, i, dt, dropped) {
   layer.size = Math.max(least, STAGE === "still" ? 0 : mix(1.9, 0, clamp((near - 1) / 3)), mix(scene.open, scene.shut, shut) * (1 + 0.45 * s.burst * (1 - i / LAYERS)) * (1.3 - 0.3 * layer.grow));
   // Nothing opens as far as the light tracks. Brackets stop sliding out, a star stops growing, first with its points.
   if (scene.shape === 2) layer.gap = Math.min(layer.gap, Math.sqrt(3.95 ** 2 - (layer.size + 0.36) ** 2) - layer.size - 0.36);
-  if (scene.shape === 3) { layer.size = Math.max(least, Math.min(layer.size, 2.3)); layer.tip = Math.min(3.4, layer.size * (mix(1.4, 1.95, s.set.points) + 0.4 * Math.min(1, shut) + 0.2 * kick)); }
+  if (scene.shape === 3) { layer.size = Math.max(least, Math.min(layer.size, 2.3)); layer.tip = Math.min(3.4, layer.size * (s.set.points + 0.4 * Math.min(1, shut) + 0.2 * kick)); }
   if (scene.shape === 4) { layer.size = Math.max(least, Math.min(layer.size, 1.68)); layer.tip = 0; }
   if (scene.shape === 5) { layer.size = Math.min(layer.size, 3.3); layer.tip = 0.06 + 0.3 * (1 - Math.min(1, shut)); } // half a gap, as an angle
   if (scene.shape === 6) { layer.size = Math.min(layer.size, 2.5); layer.tip = Math.max(2.75, layer.size + 0.8); layer.angle += 0.5 * Math.min(1, shut); }

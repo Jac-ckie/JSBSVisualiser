@@ -48,6 +48,7 @@ test("the catwalk's options all make sense to the box", () => {
   const plain = [...catwalk.matchAll(/^const (\w+) = (-?[\d.]+|"[^"]*"|`[^`$]*`|true|false)[;,]/gm)].map((m) => m[1]);
   assert.deepEqual(plain.filter((n) => !c.options.some((o) => o.name === n)), []);
   for (const o of c.options) assert.ok(typeof o.value !== "number" || o.max > o.min, o.name + " needs a slider");
+  assert.doesNotMatch(head, /in steps of/, "KayPlay doesn't know that, and puts it in the label");
   // A comma inside a choice's label would split it into two choices, one of which means nothing.
   for (const o of c.options) for (const x of o.choices ?? []) assert.match(String(x.value), /^[a-z\d]+$/, o.name);
   assert.ok(c.options.every((o) => o.group.foldable), "a section that can't be folded");
@@ -96,7 +97,7 @@ test("stars shrink on the 1, spin, and their points push out as they close", () 
 });
 test("no light or block ever touches the catwalk, however the options are set", () => {
   const corner = Math.hypot(0.8, 0.56); // from the middle they turn around
-  for (const options of [{}, { SCENE: "square", CLOSE: 100 }, { SCENE: "chevron", CLOSE: 100, OPENING: 60, FLEX: 100, THICK: 100 }, { SCENE: "bracket", CLOSE: 100, THICK: 100 }, { SCENE: "star", CLOSE: 100, THICK: 100 }, { SCENE: "triangle", CLOSE: 100, THICK: 100 }, { SCENE: "ring", CLOSE: 100, THICK: 100 }, { SCENE: "iris", CLOSE: 100, THICK: 100 }])
+  for (const options of [{}, { SCENE: "square", CLOSE: 150 }, { SCENE: "chevron", CLOSE: 150, OPENING: 60, FLEX: 45, THICK: 2.5 }, { SCENE: "bracket", CLOSE: 150, THICK: 2.5 }, { SCENE: "star", CLOSE: 150, THICK: 2.5 }, { SCENE: "triangle", CLOSE: 150, THICK: 2.5 }, { SCENE: "ring", CLOSE: 150, THICK: 2.5 }, { SCENE: "iris", CLOSE: 150, THICK: 2.5 }])
     assert.ok(Math.min(...perform(options, 20).flatMap((x) => x.gaps)) > corner, JSON.stringify(options));
 });
 test("no light ever reaches the light tracks, not even on a drop", () => {
@@ -175,10 +176,9 @@ test("on a still stage every shot is one smooth move, inside and outside, and a 
 });
 test("sticks dive in on the beat, pass under the catwalk and touch nothing", () => {
   for (const STAGE of ["still", "moving"]) {
-    const f = perform({ STICKS: 100, STAGE, MIX: false }), landed = [];
+    const f = perform({ STICKS: 10, STAGE, MIX: false }), landed = [];
     f.forEach((x, n) => x.sticks.forEach((k, i) => {
       if (!k) return;
-      assert.ok(!x.sticks[i + 1], "two next to each other");
       const up = [-Math.cos(k.angle), Math.sin(k.angle)], away = ([a, b]) => Math.abs((a - k.foot) * up[1] - (b + 4.2) * up[0]);
       for (const corner of [[-WIDE, 0], [WIDE, 0], [-WIDE, -0.16], [WIDE, -0.16]]) assert.ok(away(corner) > 0.35, "into the catwalk");
       assert.ok((0 - k.foot) * up[1] - (0 + 4.2) * up[0] !== 0 && k.foot > 0 && k.foot - 4.04 / Math.tan(k.angle) < -WIDE, "not under the catwalk");
@@ -190,13 +190,21 @@ test("sticks dive in on the beat, pass under the catwalk and touch nothing", () 
     const drop = f.find((x) => x.drop);
     assert.ok(landed.filter(([x]) => x.t > drop.t && x.t < drop.t + 3).length >= 3, "a drop brings several");
   }
-  const landed = (DROPRATE) => new Set(perform({ DROPRATE, MIX: false }, 20).filter((x) => x.section !== "drop").flatMap((x) => x.sticks.filter((k) => k && k.hit !== null).map((k) => k.hit))).size, [none, usual, often] = [0, 50, 100].map(landed);
-  assert.ok(none <= 6 && usual > none - 1 && often > 1.5 * usual, `${none}, ${usual}, ${often}`);
+  // The numbers mean what they say: this many per bar, and never more at once.
+  for (const DROPRATE of [0, 0.5, 1, 2, 4.5]) {
+    const f = perform({ STICKS: 10, DROPRATE, MIX: false, GENRE: "auto" }, 20), calm = f.filter((x) => x.t > 4 && x.t < 10.5 && x.section === "groove"), hits = new Set(calm.flatMap((x) => x.sticks.filter((k) => k && k.hit > 4).map((k) => k.hit)));
+    const bars = (calm.at(-1).clock - calm[0].clock) / 4;
+    assert.ok(Math.abs(hits.size - DROPRATE * bars) <= Math.max(1, DROPRATE), `${hits.size} in ${bars} bars at ${DROPRATE}`);
+  }
+  for (const STICKS of [1, 5, 10]) {
+    const at = perform({ STICKS, DROPRATE: 4.5, MIX: false }, 20).map((x) => x.sticks.filter((k) => k && k.out === null).length);
+    assert.equal(Math.max(...at), STICKS);
+  }
   assert.ok(perform({ STICKS: 0 }, 20).every((x) => x.sticks.every((k) => !k)));
 });
 const WIDE = 0.8;
 test("light tracks, sticks and monolith come in a random mix, and what's off stays off", () => {
-  const f = perform({ PACE: 100 }), mixes = f.filter((x, i) => !i || x.mix !== f[i - 1].mix);
+  const f = perform({ STAY: 8 }), mixes = f.filter((x, i) => !i || x.mix !== f[i - 1].mix);
   assert.ok(mixes.length >= 3, "it never changes");
   for (const x of mixes.slice(1)) assert.ok(x.bar || x.drop, "in the middle of a bar");
   let settled = 0;
@@ -207,14 +215,14 @@ test("light tracks, sticks and monolith come in a random mix, and what's off sta
     if (!(x.mix & 1)) assert.ok(x.beam < 0.01, "the tracks are still on");
   });
   assert.ok(settled > 30);
-  assert.ok(perform({ MONOLITH: false, STICKS: 0, BEAMS: "off", PACE: 100 }, 20).every((x) => x.risen === 0 && x.beam === 0 && x.sticks.every((k) => !k)));
+  assert.ok(perform({ MONOLITH: false, STICKS: 0, BEAMS: "off", STAY: 8 }, 20).every((x) => x.risen === 0 && x.beam === 0 && x.sticks.every((k) => !k)));
   assert.ok(perform({ MIX: false }, 20).every((x) => x.mix === 7));
   const m = new Function(catwalk + "\nreturn another;")(), seen = new Set(Array.from({ length: 64 }, (_, i) => m([0, 1, 2, 3, 4, 5, 6, 7], null, i / 64)));
   assert.equal(seen.size, 8, "every combination can come up");
 });
 test("the shapes can be closer together or further apart, over the same length", () => {
-  for (const [DENSITY, count] of [[0, 7], [50, 14], [100, 22]]) for (const STAGE of ["still", "moving"]) {
-    const f = perform({ DENSITY, STAGE, SCENE: "ring" }, 20), z = f.at(-1).layerZ;
+  for (const [ROW, count] of [[7, 7], [14, 14], [19, 19], [22, 22]]) for (const STAGE of ["still", "moving"]) {
+    const f = perform({ ROW, STAGE, SCENE: "ring" }, 20), z = f.at(-1).layerZ;
     assert.equal(z.length, count);
     assert.ok(Math.max(...z) < 32 && Math.max(...z) > 25);
     if (STAGE === "still") assert.ok(Math.abs(z[0] - 1.28 - 0.44) < 0.01 || Math.abs(z[0] - 1.72) < 0.01, "the nearest is at " + z[0]);
