@@ -8,6 +8,10 @@ const CAMERA = "auto"; // Camera: auto = Change with the music, inside = Inside:
 const FLOOR = "auto"; // Catwalk floor: auto = Change with the music, mirror = Mirror, water = Water, glass = Glass, solid = Solid
 const GROUND = "auto"; // Below the catwalk: auto = Change with the music, haze = Haze, sea = Water, empty = Nothing
 const STAGE = "still"; // Stage: still = Stands still while the camera moves, moving = Glides towards you
+const MIX = true; // Random mix of light tracks, sticks and monolith | Shows any combination of the three, sometimes none, and changes it along with the shapes. Off shows all of them. What you turn off yourself stays off.
+const MONOLITH = true; // Monolith at the end of the catwalk | A small black block. Its lines show the sound, low notes at the bottom.
+const STICKS = 50; // Light sticks, 0 to 100 | How many dive in under the catwalk and stick in the ground. 0 is none.
+const DROPRATE = 50; // How often sticks drop, 0 to 100 | 0 is only on a drop in the music, 100 is all the time.
 const PACE = 50; // How often it all changes, 0 to 100 | 0 is rarely, 100 is all the time. Whatever you pick above stays.
 // --- Colours (open) ---
 const COLOURS = "cover"; // Colours: cover = Album cover, shuffle = New pair with every song, theme = Player's colour, own = Choose | Songs without a cover get a pair.
@@ -24,6 +28,7 @@ const TWIST = "auto"; // Turn between layers: auto = Follow the music, line = In
 const TWISTBY = 30; // Degrees between layers, 0 to 180, if TWIST is own | 0 is in line, 180 is opposite.
 const WAVES = 30; // Waviness, 0 to 100 | How much the water ripples, the camera sways and beats run down the row. 0 is still.
 // --- Shapes (folded) ---
+const DENSITY = 50; // Shape density, 0 to 100 | How close together the spinning shapes are. 0 is half as many, 100 is one and a half times as many and needs a faster computer.
 const THICK = 25; // Line thickness, 0 to 100 | 0 is hair-thin, 100 is chunky.
 const BLOCKS = "both"; // Dark blocks: both = Behind the lights and around them, lights = Only behind the lights, hall = Only around them, none = None
 const OPENING = 120; // Chevron angle, 60 to 170, if SCENE is auto or chevron | In degrees: 60 is sharp, 170 is almost flat.

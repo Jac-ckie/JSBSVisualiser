@@ -1,6 +1,8 @@
 // ---- The show: numbers ----
 // With let, because the box turns every const with a plain value into a setting.
-let LAYERS = 14, GAP = 2.2, WIDE = 0.8, MIDDLE = 0.5, TAU = Math.PI * 2; // everything turns around a point just above the catwalk
+// How far apart the layers are, and how many fit. Closer together, everything between one and the next gets thinner.
+let GAP = DENSITY < 50 ? 4.4 - (DENSITY / 50) * 2.2 : 2.2 - (DENSITY / 50 - 1) * 0.8, LAYERS = Math.floor(30.8 / GAP + 0.01), SLIM = Math.min(1, GAP / 2.2);
+let WIDE = 0.8, MIDDLE = 0.5, TAU = Math.PI * 2; // everything turns around a point just above the catwalk
 let CLEAR = Math.hypot(WIDE, MIDDLE + 0.06) + 0.08; // from there past the catwalk's corners: nothing comes closer
 let TRACK = [3.25, 3.35]; // the light tracks: how far to the side and how high. Outside the lights, inside the hall
 const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
@@ -99,7 +101,7 @@ function colours(v, m, s) {
 // ---- The show: the director ----
 let stage = null;
 function opening() {
-  return { layers: [], travel: 0, base: 0, spin: 0, way: 1, whirl: 0, rush: 1, move: null, moved: 0, path: null, roam: [0, 0, 0, 0, 0, 0], busy: 2, gear: null, gearAt: 0, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre, 0], twist: 0, wish: 0, lean: 0, leanAt: null, leanBy: 0, stayed: 0, past: [], pick: 0, held: 0,
+  return { layers: [], travel: 0, base: 0, spin: 0, way: 1, whirl: 0, rush: 1, move: null, moved: 0, path: null, sided: 1, bands: Array(8).fill(0), rows: Array(12).fill(0), due: 0, mix: null, risen: 0, roam: [0, 0, 0, 0, 0, 0], busy: 2, gear: null, gearAt: 0, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre, 0], twist: 0, wish: 0, lean: 0, leanAt: null, leanBy: 0, stayed: 0, past: [], pick: 0, held: 0,
     sure: 0, known: 0, long: 4, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "", beam: { look: "soft", next: "rails", power: 0, turn: -1, rest: false, line: [0, 0.1, 1, 0], ring: 0, dash: 0 } };
 }
 const another = (list, not, chance) => { const rest = list.filter((x) => x !== not); return rest[Math.floor(chance * rest.length)] ?? not; };
@@ -185,6 +187,9 @@ function direct(v, m, s) {
   const floor = FLOOR !== "auto" ? FLOOR : turn ? another(floors, s.floor, m.random(moment + 80)) : s.floor;
   if (floor !== s.floor) { s.floorWas = s.floor; s.floor = floor; s.floorAt = 0; }
   if (turn) s.floorBars = 0;
+  // Which of the extras: 1 for the light tracks, 2 for the sticks, 4 for the monolith, added up.
+  if (!MIX) s.mix = 7; else if (s.mix === null || turn) s.mix = another([0, 1, 2, 3, 4, 5, 6, 7], s.mix, m.random(moment + 160));
+  s.risen = clamp(s.risen + (MONOLITH && s.mix & 4 ? 1 : -1) * (dropped ? 1 : dt / 1.2)); // it rises out of the catwalk, and sinks back
   if (GROUND !== "auto") s.ground = GROUND; else if (turn && (dropped || (s.turns = (s.turns || 0) + 1) % 2 === 0)) s.ground = another(grounds, s.ground, m.random(moment + 120));
   s.fog += ((s.ground === "haze" ? 1 : s.ground === "sea" ? 0.25 : 0) - s.fog) * ease(dropped ? 100 : 1.2, dt);
   s.sea += ((s.ground === "sea" ? 1 : 0) - s.sea) * ease(dropped ? 100 : 1.2, dt);
@@ -215,7 +220,7 @@ function direct(v, m, s) {
 
   // The row glides towards you. Layers that have passed come back at the far end.
   if (STAGE === "still") { // or it all stays put, and every shot is one move of the camera
-    s.travel = 0.4;
+    s.travel = 1 - 1.32 / GAP; // the nearest one is always as far away
     const fixed = !!views[CAMERA] && m.bar.on && s.shotBeats >= 16, first = !s.move;
     if (first || dropped || s.shot !== was || fixed) {
       s.move = dropped ? "push" : another(["push", "pull", "slide", "rise"], s.move, m.random(m.bar.count + 70)); // a drop always goes in
@@ -227,7 +232,7 @@ function direct(v, m, s) {
     s.moved += o.travel * s.rush * dt * 0.18 * (0.4 + s.energy);
     const p = 1 - Math.exp(-s.moved); // slower and slower, so it never stops with a jerk
     s.roam = blend(s.roam, s.path[0].map((a, i) => (o.travel ? mix(a, s.path[1][i], p) : 0)), cut || first ? 1 : ease(1.1, dt));
-  } else s.travel += (o.travel * s.rush * dt * (0.12 + 0.75 * s.energy) * (1 + 0.8 * s.burst)) / (m.beat.period * 4);
+  } else s.travel += (o.travel * s.rush * dt * (0.12 + 0.75 * s.energy) * (1 + 0.8 * s.burst) * 2.2) / (m.beat.period * 4 * GAP);
   s.wish = twistFor(m, s, scene);
   if (scene.turns && o.spin > 0) {
     if (m.beat.on && (m.bar.beat + 1) % bigEvery(s) === 0) { // a big beat is next: stay, turn before it, or turn with it
@@ -252,8 +257,50 @@ function direct(v, m, s) {
   s.one = s.one ? blend(s.one, wanted[0], k) : wanted[0]; s.two = s.two ? blend(s.two, wanted[1], k) : wanted[1];
   s.haze += ((0.55 + 0.6 * m.build + 0.2 * m.swell) * (1 - 0.6 * s.burst) - s.haze) * ease(dropped ? 100 : 1.5, dt);
 
+  sticks(m, s, dropped);
   shine(v, m, s, dt, dropped);
   s.layers.forEach((layer, i) => place(v, m, s, layer, i, dt, dropped));
+}
+/** Long sticks that dive in from high up on one side, pass under the catwalk and stick in the ground. Each has the gap
+ * between a layer and the blocks behind it to itself, so it never meets anything. They land on a beat. */
+function sticks(m, s, dropped) {
+  const most = !(s.mix & 2) ? 0 : Math.round((STICKS / 100) * 8 * ({ silent: 0, calm: 0.5, breakdown: 0.5, build: 0, drop: 1.25 }[m.section] ?? 1));
+  for (const layer of s.layers) {
+    const k = layer.stick;
+    if (!k) continue;
+    if (k.hit === null) {
+      if (k.land - s.clock > 9) k.land = s.clock + 1; // the count of beats started again
+      const ahead = clamp((k.land - s.clock) / 0.9);
+      k.shift = 15 * (1 - (1 - ahead) ** 2); k.there = ahead < 1; // faster and faster
+      if (ahead === 0) k.hit = s.time;
+    } else if (k.out !== null) { // the ground swallows it
+      const x = (s.time - k.out) / (3 * m.beat.period);
+      k.shift = -16 * x * x;
+      if (x >= 1) layer.stick = null;
+    }
+    const age = k.hit === null ? 99 : s.time - k.hit; // it quivers after it lands
+    k.angle = k.lean + 0.03 * Math.exp(-age * 3.5) * Math.sin(age * 38);
+  }
+  if (!m.bar.on && !dropped) return;
+  const stuck = s.layers.filter((l) => l.stick && l.stick.out === null).map((l) => l.stick), moving = STAGE !== "still", roll = (n) => m.random(m.bar.count * 9 + n + 900);
+  // How often: twice as much with every 25 on the slider.
+  const rate = DROPRATE > 0 ? 2 ** ((DROPRATE - 50) / 25) : 0, short = most - stuck.length;
+  s.due = Math.min(s.due + rate * (s.energy > 0.6 ? 2 : 1), 8);
+  const now = Math.max(0, dropped ? short : Math.min(short, Math.floor(s.due + 0.01)));
+  s.due = dropped || short <= 0 ? 0 : s.due - now;
+  const first = Math.round((moving ? 8.8 : 4.4) / GAP), last = Math.round(26.4 / GAP);
+  for (let n = 0; n < now; n++) {
+    const free = s.layers.filter((_, i) => i >= first && i < last && (GAP > 3 ? [i] : [i - 1, i, i + 1]).every((j) => !s.layers[j]?.stick));
+    if (!free.length) break;
+    s.sided = -s.sided;
+    const lean = mix(0.75, 0.9, roll(n * 4)), by = mix(1.5, 2.1, roll(n * 4 + 1)); // how steep, and how far from the catwalk's middle
+    const foot = by * -Math.sin(lean) + (4.2 - by * Math.cos(lean)) / Math.tan(lean); // where it meets the ground, on the other side
+    const long = Math.min((4.8 + foot) / Math.cos(lean), mix(8.6, 10.5, roll(n * 4 + 2)));
+    free[Math.floor(roll(n * 4 + 3) * free.length)].stick = { side: s.sided, lean, angle: lean, foot, long, shift: 15, there: false, hit: null, out: null, land: dropped ? Math.round(s.clock) + 1 + 0.5 * n : Math.round(s.clock) + s.long + (now > 2 ? Math.round((2 * s.long * n) / now) / 2 : 2 * n) };
+  }
+  if (dropped) return;
+  const old = stuck.filter((k) => k.hit !== null).sort((a, b) => a.hit - b.hit); // the oldest go first
+  old.slice(0, s.mix & 2 ? Math.max(1, Math.round(rate)) : 99).forEach((k, n) => { if (n < -short || (short <= 0 && rate > 0 && s.time - k.hit > (28 / rate) * m.beat.period)) k.out = s.time; });
 }
 /** 1 when shut, 0 when open. Closes just before the beat, so it lands on it, then lets go. */
 function squeeze(s, at) { // at: beats ago
@@ -278,7 +325,7 @@ function shine(v, m, s, dt, dropped) {
     b.next = another(["rails", "dashes", "fan", "ring"], b.next, m.random(n + 600 + (dropped ? 50 : 0)));
   }
   const soft = BEAMS === "soft" || (BEAMS === "auto" && (quiet || b.rest)), look = soft ? "soft" : b.next;
-  const wanted = BEAMS === "off" ? 0 : soft ? 0.35 + 0.65 * s.breath : quiet ? 0.25 : m.section === "build" ? 0.2 + 0.8 * s.wind : m.section === "drop" ? 1.5 : 0.45 + 0.55 * s.energy;
+  const wanted = BEAMS === "off" || !(s.mix & 1) ? 0 : soft ? 0.35 + 0.65 * s.breath : quiet ? 0.25 : m.section === "build" ? 0.2 + 0.8 * s.wind : m.section === "drop" ? 1.5 : 0.45 + 0.55 * s.energy;
   if (look !== b.look && (dropped || b.power < 0.03)) { b.look = look; b.power = 0; }
   b.power += ((look === b.look ? wanted : 0) - b.power) * ease(dropped ? 100 : look === b.look ? 2.5 : 6, dt);
   const l = looks[b.look], hit = clamp(0.7 * squeeze(s, 0) * s.punch * s.sure + 0.4 * s.hit + 0.8 * s.burst);
@@ -325,7 +372,7 @@ function place(v, m, s, layer, i, dt, dropped) {
   if (scene.shape === 4) { layer.size = Math.max(least, Math.min(layer.size, 1.68)); layer.tip = 0; }
   if (scene.shape === 5) { layer.size = Math.min(layer.size, 3.3); layer.tip = 0.06 + 0.3 * (1 - Math.min(1, shut)); } // half a gap, as an angle
   if (scene.shape === 6) { layer.size = Math.min(layer.size, 2.5); layer.tip = Math.max(2.75, layer.size + 0.8); layer.angle += 0.5 * Math.min(1, shut); }
-  layer.there = clamp((LAYERS - i - 1 + s.travel) / 0.6);
+  layer.there = STAGE === "still" ? 1 : clamp((LAYERS - i - 1 + s.travel) / 0.6);
   layer.light = layer.grow * (0.42 + 0.3 * s.energy + 1.1 * kick + 0.5 * beat * s.sure + 0.8 * s.burst) * (v.playing ? 1 : 0.5) * (STAGE === "still" ? clamp((near - 0.4) / 0.9) : clamp((near - 0.8) / 2)) * clamp((LAYERS + 0.4 - i - 1 + s.travel) / 2);
   layer.white = clamp(0.5 * kick + 0.7 * s.burst);
 }
@@ -336,6 +383,7 @@ precision highp float;
 #define N ${LAYERS}
 uniform vec2 size; uniform vec3 eye; uniform mat3 turn; uniform float zoom, time, travel, thick, glow, mirror, haze, flash, energy, sea, front, waves;
 uniform float far, away, over; // far: 1 from outside. away: the side of the hall that's in the way, -1 or 1. over: blocks overhead
+uniform int count, steps; // layers, and how long to search for a block: from outside a ray can run along one for a long way
 uniform vec2 kinds;     // the catwalk's floor, and the one it had: 0 mirror, 1 water, 2 glass, 3 solid. The new one reaches up to front
 uniform vec4 layer[N];  // z, cos, sin, size
 uniform vec4 light[N];  // colour, white
@@ -346,9 +394,17 @@ uniform float there[N]; // 0 while it fades in, far away
 uniform vec2 blocks;    // around the lights, the hall
 uniform vec3 one, two;
 uniform vec2 kicks[6];  // seconds ago, power
+uniform vec4 stick[N];  // where it meets the ground, the way up, how far it still is from there
+uniform vec4 pour[N];   // its colour, and how far the light comes down
+uniform vec3 stuck[N];  // how long, seconds since it landed, 1 if there is one
+uniform vec4 rings[10];  // where a stick stands in what's below: place, how bright, seconds since it landed
+uniform float rows[12]; // the monolith's lines: how loud each part of the sound is, low notes first
+uniform float mono, edge; // 1 if there is one, light around it
 out vec4 colour;
-const float WIDE = ${WIDE.toFixed(2)}, DEEP = 0.16;
+const float SLIM = ${SLIM.toFixed(4)}, WIDE = ${WIDE.toFixed(2)}, DEEP = 0.16;
 
+// Like smoothstep, which may do anything when it has to go down instead of up.
+float ramp(float a, float b, float x) { x = clamp((x - a) / (b - a), 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y); }
 float cloud(vec2 p) { return 0.55 * noise(p) + 0.3 * noise(p * 2.1 + 7.0) + 0.15 * noise(p * 4.3 + 3.0); }
@@ -394,7 +450,7 @@ float outline(vec2 p, float s, vec4 f) {
 }
 // A neon tube: a hot core that never gets thinner than a pixel, and its glow.
 vec3 tube(float d, float w, float soft, vec4 l, float air) { // air: how much of the glow
-  float r = max(w, soft * 0.6), core = smoothstep(r + soft, r - soft, d) * w / r;
+  float r = max(w, soft * 0.6), core = ramp(r + soft, r - soft, d) * w / r;
   float halo = air * glow * 0.36 * exp(-d * 10.0);
   return l.rgb * (core * 2.4 + halo * 1.6) + vec3(core * (0.12 + 0.9 * l.a) * dot(l.rgb, vec3(0.5)));
 }
@@ -426,35 +482,45 @@ float hall(vec2 p, float id) {
   return min(walls, box(p - vec2(2.4 * c - 1.2, 4.2 + 0.7 * b), vec2(1.0 + 1.3 * c, 0.4)));
 }
 // Goes through a slab from t0 to t1 until it touches a block. Gives where, or -1. And for a front, how far from its edge.
-${[["meetBack", `q.y -= ${MIDDLE.toFixed(2)}; q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x); d = housing(q, layer[i].w, form[i]);`], ["meetHall", "d = hall(q, form[i].w);"]].map(([name, what]) => `vec2 ${name}(vec3 from, vec3 ray, float t0, float t1, vec2 c, int i) {
+${[["meetBack", `q.y -= ${MIDDLE.toFixed(2)}; q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x); d = housing(q, s, f);`], ["meetHall", "d = hall(q, f.w);"]].map(([name, what]) => `vec2 ${name}(vec3 from, vec3 ray, float t0, float t1, vec2 c, float s, vec4 f) {
   float t = max(t0, 0.02), side = length(ray.xy) + 1e-3, d = 0.0;
-  for (int k = 0; k < 28; k++) {
-    if (k > 8 && far < 0.5) break; // from outside a ray can run along a slab for a long way
-    vec2 q = (from + ray * t).xy; ${what}
-    if (d < 0.004) return vec2(t, k == 0 ? -d : -1.0); // touched at once: the front. Later: a side.
-    t += 0.85 * d / side + 0.001;
-    if (t > t1) break;
+  vec2 found = vec2(-1.0);
+  for (int k = 0; k < steps; k++) { // no return in here: some graphics drivers then lose count in the loop around it
+    if (found.x < 0.0 && t <= t1) {
+      vec2 q = (from + ray * t).xy; ${what}
+      if (d < 0.004) found = vec2(t, k == 0 ? -d : -1.0); // touched at once: the front. Later: a side.
+      t += 0.85 * d / side + 0.001;
+    }
   }
-  return vec2(-1.0);
+  return found;
 }`).join("\n")}
 // Where a ray passes one of the two light tracks, and what it sees there. Every line runs straight along the row, so
 // how close a ray gets to it can be seen from the front.
 vec4 track(vec3 from, vec3 ray, float side, float pixel) {
   vec2 mid = vec2(side * ${TRACK[0].toFixed(2)}, ${TRACK[1].toFixed(2)});
   float flat_ = max(dot(ray.xy, ray.xy), 1e-7), t = max(dot(mid - from.xy, ray.xy) / flat_, 0.05);
-  float z = from.z + ray.z * t, fade = exp(-t * 0.03) * (1.0 - smoothstep(24.0, 48.0, z)), run = 0.0, light = 0.0;
+  float z = from.z + ray.z * t, fade = exp(-t * 0.03) * (1.0 - ramp(24.0, 48.0, z)), run = 0.0, light = 0.0;
   if (fade < 0.002 || length(from.xy + ray.xy * t - mid) > 2.0) return vec4(0.0, 0.0, 0.0, 1e9);
   for (int i = 0; i < 6; i++) { float d = (z - kicks[i].x * 35.0) / 2.6; run += kicks[i].y * exp(-d * d); } // kicks run along
-  float piece = mix(1.0, smoothstep(-0.12, 0.12, sin((z + travel) * 1.42800) + 0.2), dash);
+  float piece = mix(1.0, ramp(-0.12, 0.12, sin((z + travel) * 1.42800) + 0.2), dash);
   for (float k = 0.0; k < beam.z; k++) {
     float a = beam.x + ring * k * 6.28318 / beam.z;
     vec2 c = vec2(cos(a), sin(a)) * beam.y * mix(k - 0.5 * (beam.z - 1.0), 1.0, ring); c.x *= side;
     float near = max(dot(mid + c - from.xy, ray.xy) / flat_, 0.05), d = length(from.xy + ray.xy * near - mid - c);
     if (softly > 0.5) light += 0.24 * exp(-d * d * 22.0) + 0.3 * exp(-d * d * 220.0);
-    else { float soft = t * pixel, w = max(0.014, soft * 0.6); light += smoothstep(w + soft, w - soft, d) * 0.014 / w * 1.5 + 0.09 * exp(-d * 11.0); }
+    else { float soft = t * pixel, w = max(0.014, soft * 0.6); light += ramp(w + soft, w - soft, d) * 0.014 / w * 1.5 + 0.09 * exp(-d * 11.0); }
   }
   vec3 tint = side < 0.0 ? one : two;
   return vec4((tint * 1.7 + 0.12) * light * piece * (0.6 + 1.3 * run) * fade * (0.75 + 0.5 * noise(vec2(z * 0.5 - time * 0.6, side))) * beam.w, t);
+}
+// The monolith, a small block on the end of the catwalk. Gives how far away it is, and which side: 1 the front, 0 another.
+const vec3 STONE = vec3(0.95, 1.7, 0.4), STANDS = vec3(0.0, 1.54, 33.4); // while it rises, only its lower part is there
+vec2 stone(vec3 from, vec3 ray) {
+  vec3 a = (STANDS - from) / ray, b = abs(STONE / ray), n = a - b, f = a + b;
+  float low_ = (STANDS.y - STONE.y - from.y) / ray.y, high = low_ + 2.0 * STONE.y * mono / ray.y;
+  n.y = min(low_, high); f.y = max(low_, high);
+  float t = max(max(n.x, n.y), n.z);
+  return t > 0.0 && t < min(min(f.x, f.y), f.z) ? vec2(t, step(t, n.z)) : vec2(1e9, 0.0);
 }
 // Both tracks, straight on and in a mirror: colours, and how far away. Worked out once, because every copy of that
 // makes the shader slower to start.
@@ -470,15 +536,16 @@ void main() {
   float pixel = 2.0 / (size.y * zoom);
   float deck = ray.y < -1e-4 && eye.y > 0.0 ? -eye.y / ray.y : 1e9; // where the ray meets the catwalk's height
   vec3 hit = eye + ray * deck;
-  bool on = deck < 1e8 && abs(hit.x) < WIDE;
+  float ends = mono > 0.001 ? STANDS.z - STONE.z : 1e9; // the catwalk runs into the monolith
+  bool on = deck < 1e8 && abs(hit.x) < WIDE && hit.z < ends;
   bool body = false; // its sides and its underside, only seen from outside
   if (far > 0.5 && !on) {
     float a = (-sign(ray.x) * WIDE - eye.x) / ray.x, b = eye.y < 0.0 && ray.y > 0.0 ? (-DEEP - eye.y) / ray.y : -1.0;
     vec3 p = eye + ray * a, q = eye + ray * b;
-    if (a > 0.0 && p.y < 0.0 && p.y > -DEEP) { body = on = true; deck = a; hit = p; }
-    else if (b > 0.0 && abs(q.x) < WIDE) { body = on = true; deck = b; hit = q; }
+    if (a > 0.0 && p.y < 0.0 && p.y > -DEEP && p.z < ends) { body = on = true; deck = a; hit = p; }
+    else if (b > 0.0 && abs(q.x) < WIDE && q.z < ends) { body = on = true; deck = b; hit = q; }
   }
-  float gone = far > 0.5 ? smoothstep(20.0, 42.0, hit.z) : 0.0; // from outside, the far end dissolves in the dark
+  float gone = far > 0.5 ? ramp(20.0, 42.0, hit.z) : 0.0; // from outside, the far end dissolves in the dark
   float kind = body ? 3.0 : hit.z < front ? kinds.x : kinds.y;
   bool glass = on && kind > 1.5 && kind < 2.5, water = on && kind > 0.5 && kind < 1.5, solid_ = on && kind > 2.5;
   // Below the catwalk there can be water too. That makes two mirrors, and a ray meets one of them at most.
@@ -501,7 +568,7 @@ void main() {
     for (int i = 0; i < 6; i++) { float d = (hit.z - kicks[i].x * 35.0) / 2.2; run += kicks[i].y * exp(-d * d); }
     if (on && !body) {
       float seam = abs(fract((hit.z + travel) / 1.1) - 0.5) * 1.1, wide = 0.008 + soft / max(-ray.y, 0.05);
-      floor_ += both * (0.012 + 0.0032 * smoothstep(wide, 0.0, seam) / wide + 0.05 * run) * fade;
+      floor_ += both * (0.012 + 0.0032 * ramp(wide, 0.0, seam) / wide + 0.05 * run) * fade;
     }
     float rim = abs(abs(hit.x) - WIDE);
     if (body) { rim = (rim * abs(ray.y) + max(0.0, min(-hit.y, hit.y + DEEP)) * abs(ray.x)) / length(ray.xy); floor_ += both * 0.01 * fade; }
@@ -520,10 +587,20 @@ void main() {
     roof = (-DEEP - from2.y) / to2.y;
     float x = from2.x + to2.x * roof, z = from2.z + to2.z * roof;
     above = tube(abs(abs(x) - WIDE) * to2.y / length(to2.xy), 0.022, roof * pixel * 1.6, vec4(mix(one, two, step(0.0, x)) * 0.4, 0.0), 1.0) * exp(-roof * 0.06);
-    lost = smoothstep(20.0, 42.0, z); above *= 1.0 - lost;
+    lost = z > ends ? 1.0 : ramp(20.0, 42.0, z); above *= 1.0 - lost;
     if (abs(x) > WIDE) roof = -roof; // only its glow, it hides nothing
   }
   bool past = false, sunk = false, met = false;
+  // Where sticks stand in the water or the haze they light it up, and rings run out from where one landed.
+  vec3 feet = vec3(0.0);
+  if (ray.y < -0.015 && (!on || glass)) {
+    float t = -(eye.y + (low ? 4.2 : 3.2)) / ray.y; vec2 p = (eye + ray * t).xz;
+    for (int i = 0; i < 10; i++) {
+      float d = length(p - rings[i].xy), r = d - rings[i].w * 4.0;
+      feet += mix(one, two, step(0.0, -rings[i].x)) * (rings[i].z * exp(-d * 1.6) + 0.5 * exp(-r * r * 9.0 - rings[i].w * 2.0)) * exp(-t * 0.045);
+    }
+    feet *= low ? 1.0 : min(1.0, haze * 1.5);
+  }
   for (int i = 0; i < 4; i++) {
     bool back = i > 1;
     passed[i] = vec3(0.0); passedAt[i] = 1e9;
@@ -532,26 +609,29 @@ void main() {
     if (back ? a.w >= turnAt : a.w < turnAt || glass) { passed[i] = a.rgb * (back && glass ? 0.35 * shine : 1.0); passedAt[i] = back && glass ? deck : a.w; }
   }
   // From near to far: each light, the blocks that carry it, and the hall behind it.
-  for (int i = 0; i < N && left > 0.02; i++) {
-    float t = (layer[i].x - eye.z) / ray.z;
-    if (ray.z < 0.02) break;
+  // Everything about a layer is read once, at the start, and the number of them comes from outside. Some graphics drivers
+  // lose count otherwise, and mix up the layers.
+  for (int i = 0; i < count; i++) {
+    if (left <= 0.02 || ray.z < 0.02) break;
+    vec4 at_ = layer[i], lamp = light[i], shape = form[i], pole = stick[i], flow = pour[i]; vec3 stands = stuck[i]; float solid = there[i];
+    float t = (at_.x - eye.z) / ray.z;
     if (!past && t > deck) { past = true; all += upTo(deck) * left; all += floor_ * left; if (on) left *= mix(body ? 0.0 : glass ? 0.75 : solid_ ? 0.3 * shine : shine, 1.0, gone); }
-    if (low && !sunk && t > turnAt) { sunk = true; all += upTo(turnAt) * left; all += both * 0.006 * left; left *= under; }
+    if (low && !sunk && t > turnAt) { sunk = true; all += upTo(turnAt) * left; all += (both * 0.006 + feet) * left; left *= under; }
     if (sunk && !met && t > abs(roof)) { met = true; if (roof > 0.0) all += upTo(roof) * left; all += above * left; if (roof > 0.0) left *= lost; }
     bool seen = on ? past && !glass : sunk; // in a mirror everything is upside down
     vec3 from = seen ? from2 : eye, to = seen ? to2 : ray;
     float soft = t * pixel, end = on && !past ? deck : low && !sunk ? turnAt : 1e9; // what's under a floor is hidden, or seen in the next round
-    vec2 c = layer[i].yz;
+    vec2 c = at_.yz;
     // The black piece behind the tube. It swallows most of the glow, or it wouldn't look black.
-    vec2 back = blocks.x > 0.5 && t + 0.53 / ray.z > 0.05 ? meetBack(from, to, t + 0.03 / ray.z, t + 0.53 / ray.z, c, i) : vec2(-1.0);
+    vec2 back = blocks.x > 0.5 && t + 0.53 * SLIM / ray.z > 0.05 ? meetBack(from, to, t + 0.03 * SLIM / ray.z, t + 0.53 * SLIM / ray.z, c, at_.w, shape) : vec2(-1.0);
     if (back.x > end) back.x = -1.0;
     if (t > 0.05) {
       vec3 p = from + to * t;
       if (seen) soft += (solid_ ? 0.16 : 0.012) * max(0.0, on ? p.y : p.y + 4.2) * (on ? 1.0 : 0.4);
       vec2 q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
       // In loops, because the shape's code is copied to wherever it's called, and copies make the shader slower to start.
-      vec3 near = vec3(1e9); // here, and a little to the side and up
-      for (int k = 0; k < (far > 0.5 ? 3 : 1); k++) near[k] = outline(q + 0.002 * vec2(k == 1, k == 2), layer[i].w, form[i]);
+      vec3 near = vec3(0.0); // here, and a little to the side and up
+      for (int k = 0; k < (far > 0.5 ? 3 : 1); k++) near += vec3(k == 0, k == 1, k == 2) * outline(q + 0.002 * vec2(k == 1, k == 2), at_.w, shape);
       float off = near.x, other = 1e9;
       bool twice = glass && past; // glass lets you look through, and still reflects a little
       vec2 also = vec2(0.0); float slip = 0.0;
@@ -563,36 +643,78 @@ void main() {
       if (twice) { p = from2 + to2 * t; q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x); }
       for (int k = 0; k < 2; k++) {
         if (k == 0 ? far < 0.5 : !twice) continue;
-        float d = outline(k == 0 ? also : q, layer[i].w, form[i]);
+        float d = outline(k == 0 ? also : q, at_.w, shape);
         if (k == 0) off = min(off, length(vec2(d, slip))); else other = d;
       }
-      all += tube(off, thick, soft, light[i], back.x > 0.0 ? 0.07 : 1.0) * left * exp(-t * 0.045);
-      mist += haloed(off, light[i]) * left * exp(-t * 0.045);
-      if (twice) all += tube(other, thick, soft, light[i], 1.0) * left * 0.35 * shine * exp(-t * 0.045);
+      all += tube(off, thick, soft, lamp, back.x > 0.0 ? 0.07 : 1.0) * left * exp(-t * 0.045);
+      mist += haloed(off, lamp) * left * exp(-t * 0.045);
+      if (twice) all += tube(other, thick, soft, lamp, 1.0) * left * 0.35 * shine * exp(-t * 0.045);
     }
     for (int k = 0; k < 2; k++) {
+      if (k == 1 && stands.z > 0.5) { // a stick, in the gap between the two: black, with a light inside
+        vec3 foot = vec3(pole.x, -4.2, at_.x + 0.74 * SLIM), up = vec3(pole.yz, 0.0), w = from - foot;
+        float b = dot(to, up), e = dot(w, up), s = clamp((e - b * dot(w, to)) / (1.0 - b * b), pole.w - 3.6, pole.w + stands.x);
+        vec3 p = foot + up * s;
+        float tt = dot(p - from, to), d = length(from + to * tt - p), fine = tt * pixel;
+        if (tt > 0.05 && tt < end && d < 2.0 && !(seen && tt < turnAt) && !(low && p.y < -4.2)) {
+          float veil = mix(ramp(-7.0, -3.0, p.y), 1.0, low ? 1.0 : 0.0), down = (pole.w + stands.x - s) / stands.x;
+          vec2 q = (down - vec2(kicks[0].x, kicks[1].x) * 1.8) / 0.09; q = exp(-q * q); // the last two kicks run down into the ground
+          float run = kicks[0].y * q.x + kicks[1].y * q.y, wide = max(thick * 1.1, fine * 0.6);
+          float body = ramp(0.13 * SLIM + fine, 0.13 * SLIM - fine, d) * veil;
+          if (body > 0.0) all += upTo(tt) * left;
+          float lit = 0.07 + 0.75 * ramp(0.04, -0.04, down - flow.w) + 0.8 * run, core = ramp(wide + fine, wide - fine, d) * thick * 1.1 / wide;
+          all += (flow.rgb * (lit * (core * 2.4 + glow * (0.35 * exp(-d * 10.0) + 0.067 * exp(-d * 2.6))) + 0.05 * ramp(0.03 + fine, 0.0, abs(d - 0.11 * SLIM))) + core * lit * (0.06 + 0.1 * run)) * veil * exp(-tt * 0.045) * left;
+          left *= 1.0 - body; mist *= 1.0 - 0.85 * body;
+        }
+      }
       if ((k == 0 ? blocks.x : blocks.y) < 0.5) continue;
-      float t0 = t + (k == 0 ? 0.03 : 0.95) / ray.z, t1 = t0 + (k == 0 ? 0.5 : 0.95) / ray.z;
+      float t0 = t + (k == 0 ? 0.03 : 0.95) * SLIM / ray.z, t1 = t0 + (k == 0 ? 0.5 : 0.95) * SLIM / ray.z;
       if (t1 < 0.05) continue;
-      vec2 m = k == 0 ? back : meetHall(from, to, t0, t1, c, i);
+      vec2 m = k == 0 ? back : meetHall(from, to, t0, t1, c, at_.w, shape);
       if (m.x < 0.0 || m.x > end) continue;
       all += upTo(m.x) * left; // what's in front of it
       vec3 p = from + to * m.x;
       vec2 q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
-      float d = outline(q, layer[i].w, form[i]), deep = p.z - layer[i].x, fine = m.x * pixel, lit;
+      float d = outline(q, at_.w, shape), deep = clamp(p.z - at_.x, 0.0, 2.0), fine = m.x * pixel, lit;
       if (k == 0) lit = m.y >= 0.0 ? 0.008 * exp(-d * 5.0) : 0.02 * exp(-d * 3.0 - deep * 4.0);
       else lit = (m.y >= 0.0 ? 0.16 : 0.10) / (1.0 + 0.9 * d * d + 0.5 * deep);
-      if (m.y >= 0.0) lit += (k == 0 ? 0.22 * exp(-d * 2.2) : 0.35 / (1.0 + d * d)) * smoothstep(0.016 + fine, 0.0, m.y) * 0.016 / (0.016 + fine); // edges catch the light
-      float solid = there[i]; // nothing shines through, only the very last one is still fading in
-      all += (both * (k == 0 ? 0.004 : 0.016) * (1.0 - exp(-m.x * 0.05)) * (0.5 + energy) + light[i].rgb * lit * exp(-m.x * 0.045) + both * (k == 0 ? 0.0008 : 0.003)) * solid * left;
+      if (m.y >= 0.0) lit += (k == 0 ? 0.22 * exp(-d * 2.2) : 0.35 / (1.0 + d * d)) * ramp(0.016 + fine, 0.0, m.y) * 0.016 / (0.016 + fine); // edges catch the light
+      // nothing shines through, only the very last one is still fading in
+      all += (both * (k == 0 ? 0.004 : 0.016) * (1.0 - exp(-m.x * 0.05)) * (0.5 + energy) + lamp.rgb * lit * exp(-m.x * 0.045) + both * (k == 0 ? 0.0008 : 0.003)) * solid * left;
       left *= 1.0 - solid;
       if (k == 0) mist *= 1.0 - 0.85 * solid;
     }
   }
+  // The monolith, straight on or in a mirror. The tracks end at it.
+  if (mono > 0.001 && left > 0.02) {
+    bool seen = !glass && turnAt < 1e8 && eye.z + ray.z * turnAt < STANDS.z - STONE.z;
+    vec3 from = seen ? from2 : eye, to = seen ? to2 : ray;
+    float power = 1.0; vec2 slab = stone(from, to);
+    if (seen) power = on ? (past ? 1.0 : solid_ ? 0.3 * shine : shine) : sunk ? 1.0 : under; // what the mirror takes away
+    float t = (STANDS.z - STONE.z - from.z) / to.z, fine = t * pixel;
+    vec2 tall = vec2(STONE.x, STONE.y * mono), q = from.xy + to.xy * t - STANDS.xy; float top = STONE.y * (2.0 * mono - 1.0);
+    q.y += STONE.y - tall.y;
+    bool face = slab.x < 1e8, front_ = slab.y > 0.5;
+    vec3 look = both * 0.05 * exp(-max(box(q, tall), 0.0) * 1.6) * mono * (0.6 + edge) * step(0.0, to.z); // a faint light behind it
+    if (face) {
+      all += upTo(slab.x) * left;
+      vec3 p = from + to * slab.x - STANDS;
+      look = both * (front_ ? 0.004 : 0.012);
+      float rim = front_ ? -box(p.xy + vec2(0.0, STONE.y - tall.y), tall) : min(STONE.z - abs(p.z), top - p.y);
+      look += both * (0.10 + 0.5 * edge) * ramp(0.05 + fine, 0.0, rim);
+      if (front_) {
+        float row = (p.y + 1.5) / 0.25, id = floor(row), v = id > -0.5 && id < 11.5 ? rows[int(id)] : 0.0; // the lines stay where they are
+        float line = ramp(0.04 + fine, 0.04 - fine, abs(fract(row) - 0.5) * 0.25) * 0.04 / max(0.04, fine * 0.7) * ramp(fine, -fine, abs(p.x) - 0.05 - 0.7 * v);
+        look += mix(one, two, ramp(-0.7, 0.7, p.x)) * line * (0.35 + 1.5 * v);
+      }
+    }
+    all += look * power * left;
+    if (face) left *= seen && !past && !sunk ? 1.0 - power : 0.0;
+  }
   all += upTo((on && !past) || (low && !sunk) ? turnAt : 1e8) * left; // the rest of the tracks
   if (!past) all += floor_ * left;
   // Sky and void, behind everything. The haze lies in two sheets far below.
-  if (low && !sunk) { all += both * 0.006 * left; left *= under; }
+  if (low && !sunk) { all += (both * 0.006 + feet) * left; left *= under; }
   if (low && !met && roof < 1e8) { all += above * left; if (roof > 0.0) left *= lost; }
   if (on && !glass) left *= gone;
   if ((!on || glass || gone > 0.0) && left > 0.02) {
@@ -602,10 +724,10 @@ void main() {
       if (ray.y > -0.015 || haze < 0.005) break;
       float t = -(eye.y + deep) / ray.y; vec3 p = eye + ray * t;
       float c = cloud(p.xz * (i == 0 ? 0.22 : 0.13) + vec2(time * 0.05, travel * 0.12 + time * 0.03));
-      c = smoothstep(0.32, 0.85, c) * exp(-t * 0.045) * exp(-abs(p.x) * 0.09);
-      sky += mix(one, two, smoothstep(-6.0, 6.0, p.x + 4.0 * sin(p.z * 0.15))) * c * haze * (i == 0 ? 0.42 : 0.6);
+      c = ramp(0.32, 0.85, c) * exp(-t * 0.045) * exp(-abs(p.x) * 0.09);
+      sky += mix(one, two, ramp(-6.0, 6.0, p.x + 4.0 * sin(p.z * 0.15))) * c * haze * (i == 0 ? 0.42 : 0.6);
     }
-    all += sky * left;
+    all += (sky + (low ? vec3(0.0) : feet)) * left;
   }
   all += mist + (both * 0.6 + 0.4) * flash;
   all = 1.0 - exp(-all * 1.25);
@@ -703,6 +825,22 @@ function show(v, m) {
   gl.uniform4fv(at("layer"), layers); gl.uniform4fv(at("light"), lights); gl.uniform4fv(at("form"), forms); gl.uniform1fv(at("there"), theres); gl.uniform4fv(at("beam"), s.beam.line);
   gl.uniform2f(at("blocks"), BLOCKS === "both" || BLOCKS === "lights" ? 1 : 0, BLOCKS === "both" || BLOCKS === "hall" ? 1 : 0);
   gl.uniform3fv(at("one"), one); gl.uniform3fv(at("two"), two);
+  // The sticks and the monolith's lines each follow a part of the sound, low notes first.
+  const heard = v.bars(8), fast = Math.min(v.dt, 0.1);
+  s.bands = s.bands.map((x, i) => x + ((heard[i] || 0) - x) * ease(heard[i] > x ? 20 : 5, fast));
+  v.bars(12).forEach((x, i) => (s.rows[i] += (x - s.rows[i]) * ease(x > s.rows[i] ? 20 : 5, fast)));
+  const poles = [], pours = [], stuck = [];
+  s.layers.forEach((l, i) => {
+    const k = l.stick, there = k && k.there;
+    poles.push(...(there ? [k.foot * -k.side, Math.cos(k.angle) * k.side, Math.sin(k.angle), k.shift] : [0, 0, 1, 0]));
+    pours.push(...(k?.side > 0 ? two : one), 0.12 + 0.88 * clamp(s.bands[i % 8]));
+    stuck.push(there ? k.long : 1, there && k.hit !== null ? s.time - k.hit : 99, there ? 1 : 0);
+  });
+  const rings = s.layers.filter((l) => l.stick && l.stick.hit !== null).slice(0, 10).flatMap(({ stick: k, z }) => [(k.foot + (s.sea > 0.01 ? 0 : -1 / Math.tan(k.angle))) * -k.side, z + 0.74 * SLIM, k.out === null ? 0.12 + 0.12 * s.energy : 0, s.time - k.hit]);
+  while (rings.length < 40) rings.push(99, 99, 0, 99);
+  gl.uniform4fv(at("rings"), rings); gl.uniform4fv(at("stick"), poles); gl.uniform4fv(at("pour"), pours); gl.uniform3fv(at("stuck"), stuck); gl.uniform1fv(at("rows"), s.rows);
+  gl.uniform1f(at("mono"), smooth(s.risen)); gl.uniform1f(at("edge"), 0.25 * s.hit + 0.8 * s.burst);
+  gl.uniform1i(at("count"), LAYERS); gl.uniform1i(at("steps"), out ? 28 : 9);
   gl.uniform2fv(at("kicks"), Array.from({ length: 6 }, (_, i) => (s.kicks[i] ? [s.time - s.kicks[i].at, s.kicks[i].power] : [99, 0])).flat());
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   if (small) {
