@@ -26,6 +26,8 @@ const FIRST = "#ff3b6b"; // First colour, if COLOURS is own
 const SECOND = "#38c6ff"; // Second colour, if COLOURS is own
 const SWAP = true; // Swap colours when the beat drops
 // --- Light ---
+const BEAMS = "auto"; // Lasers and light beams: auto = Lasers when it's loud and soft beams when it's calm, lasers = Only lasers, soft = Only soft beams, off = Off
+const BEAMPOWER = 50; // Beam strength, 0 to 100 | 0 is invisible, 100 is twice as bright as normal.
 const GLOW = 50; // Glow, 0 to 100 | 0 is bare lines, 100 is very hazy.
 const MIRROR = 80; // Reflections, 0 to 100 | 0 is none, 100 is a perfect mirror.
 const HAZE = 60; // Haze, 0 to 100 | 0 is clear, 100 is thick.

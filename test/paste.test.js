@@ -61,7 +61,7 @@ function perform(options = {}, fps = 30) {
     const v = { t, dt: 1 / fps, rate: 44100, playing: true, raw: { mono: raw }, track: { title: "A", position: t } }, m = show.hear(v);
     show.direct(v, m, show.stage);
     const S = show.stage;
-    frames.push({ t, shot: S.shot, cam: [...S.cam], gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, gap: S.layers[2].gap, lean: (S.layers[2].lean * Math.PI) / 180, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
+    frames.push({ t, shot: S.shot, cam: [...S.cam], look: S.beam.look, power: S.beam.power, beams: S.layers.map((l) => l.beam), gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, gap: S.layers[2].gap, lean: (S.layers[2].lean * Math.PI) / 180, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
   }
   return frames;
 }
@@ -114,4 +114,14 @@ test("the camera goes outside now and then, or as told, and never flies through 
   const only = perform({ CAMERA: "outside" }, 20).slice(1);
   assert.ok(only.every(out) && new Set(only.map((x) => x.shot)).size > 1);
   assert.ok(perform({ CAMERA: "above" }, 20).every((x) => x.shot === "above" && x.cam[1] > 5));
+});
+test("lasers when it's loud, soft beams when it's calm, and none when they're off", () => {
+  const f = perform(), drop = f.find((x) => x.drop), loud = f.filter((x) => x.t > drop.t && x.section === "drop"), calm = f.filter((x) => x.section === "breakdown").slice(-20);
+  assert.ok(loud.length > 20 && loud.every((x) => x.look !== "soft"));
+  assert.ok(loud.filter((x) => x.power > 0.5).length > loud.length * 0.8, "too dark"); // dark only for a moment, to change
+  assert.ok(calm.length && calm.every((x) => x.look === "soft"), [...new Set(calm.map((x) => x.look))].join());
+  f.forEach((x, i) => i && x.look !== f[i - 1].look && !x.drop && assert.ok(f[i - 1].power < 0.04, "swapped in full view"));
+  assert.ok(f.every((x) => x.beams.flat().every(Number.isFinite) && x.beams.every((b) => b[1] > 0.02 && b[3] >= 0)));
+  assert.ok(perform({ BEAMS: "off" }, 20).every((x) => x.beams.every((b) => b[3] === 0)));
+  assert.ok(perform({ BEAMS: "soft" }, 20).every((x) => x.look === "soft"));
 });

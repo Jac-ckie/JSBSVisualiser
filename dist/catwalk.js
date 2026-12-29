@@ -26,6 +26,8 @@ const FIRST = "#ff3b6b"; // First colour, if COLOURS is own
 const SECOND = "#38c6ff"; // Second colour, if COLOURS is own
 const SWAP = true; // Swap colours when the beat drops
 // --- Light ---
+const BEAMS = "auto"; // Lasers and light beams: auto = Lasers when it's loud and soft beams when it's calm, lasers = Only lasers, soft = Only soft beams, off = Off
+const BEAMPOWER = 50; // Beam strength, 0 to 100 | 0 is invisible, 100 is twice as bright as normal.
 const GLOW = 50; // Glow, 0 to 100 | 0 is bare lines, 100 is very hazy.
 const MIRROR = 80; // Reflections, 0 to 100 | 0 is none, 100 is a perfect mirror.
 const HAZE = 60; // Haze, 0 to 100 | 0 is clear, 100 is thick.
@@ -822,7 +824,7 @@ const smooth = (x) => { const k = clamp(x); return k * k * (3 - 2 * k); };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 // The settings, from what the sliders say to what the show needs.
-const set = () => ({ spin: SPIN / 50, close: CLOSE / 65, travel: TRAVEL / 50, flex: FLEX * 0.45, thick: 0.4 + THICK * 0.024, glow: GLOW / 50, mirror: MIRROR / 100, haze: HAZE / 100, flash: FLASH / 100, waves: WAVES / 100, stay: Math.round((128 * 0.0625 ** (PACE / 100)) / 4) * 4 });
+const set = () => ({ spin: SPIN / 50, close: CLOSE / 65, travel: TRAVEL / 50, flex: FLEX * 0.45, thick: 0.4 + THICK * 0.024, glow: GLOW / 50, mirror: MIRROR / 100, haze: HAZE / 100, flash: FLASH / 100, waves: WAVES / 100, beams: BEAMPOWER / 50, stay: Math.round((128 * 0.0625 ** (PACE / 100)) / 4) * 4 });
 const floors = ["mirror", "water", "glass", "solid"], grounds = ["haze", "sea", "empty"];
 // A scene is a shape (its number in the shader), its size open and closed, after how many degrees it looks the same
 // again, how far a beat turns it, and how far apart the layers can be turned in each part of a song.
@@ -886,7 +888,7 @@ function colours(v, m, s) {
 let stage = null;
 function opening() {
   return { layers: [], travel: 0, base: 0, spin: 0, way: 1, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre, 0], twist: 0, wish: 0, lean: 0, leanAt: null, leanBy: 0, stayed: 0, past: [], pick: 0, held: 0,
-    sure: 0, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "" };
+    sure: 0, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "", beam: { look: "soft", next: "fan", power: 0, turn: -1, rest: false } };
 }
 const another = (list, not, chance) => { const rest = list.filter((x) => x !== not); return rest[Math.floor(chance * rest.length)] ?? not; };
 /** How far each layer should be turned from the one in front, in degrees. */
@@ -988,12 +990,34 @@ function direct(v, m, s) {
   s.one = s.one ? blend(s.one, wanted[0], k) : wanted[0]; s.two = s.two ? blend(s.two, wanted[1], k) : wanted[1];
   s.haze += ((0.55 + 0.6 * m.build + 0.2 * m.swell) * (1 - 0.6 * s.burst) - s.haze) * ease(dropped ? 100 : 1.5, dt);
 
+  shine(m, s, dt, dropped);
   s.layers.forEach((layer, i) => place(v, m, s, layer, i, dt, dropped));
 }
 /** 1 when shut, 0 when open. Closes just before the beat, so it lands on it, then lets go. */
 function squeeze(s, at) { // at: beats ago
   const pos = s.clock + s.bar - at, n = Math.floor(pos), f = pos - n, big = (k) => (((k % 4) + 4) % 4 === 0 ? 1 : 0.4);
   return Math.max(big(n) * Math.exp(-f * 3.2), f > 0.76 ? big(n + 1) * ((f - 0.76) / 0.24) ** 2 : 0);
+}
+// Beams stand upright between one light's backing and the next block of the hall, so they never cut through anything.
+// Each look: how many from each edge, and at clock c in layer i, which way they point and how far apart, in degrees.
+const looks = {
+  fan: { count: 5, aim: (c, i) => 58 + 14 * Math.sin((c / 16 + i / 14) * TAU), apart: (c, i, hit) => 5 + 13 * hit },
+  cross: { count: 1, aim: (c, i) => 122 + 24 * Math.sin((c / 8 + i / 9) * TAU), apart: () => 10 },
+  sweep: { count: 2, aim: (c, i) => 42 + 62 * Math.sin((c / 16 + i / 20) * TAU), apart: () => 34 },
+  star: { count: 3, aim: (c, i, hit) => 20 + 12 * i + c * 5.625, apart: (c, i, hit) => 22 + 18 * hit },
+  soft: { count: 1, aim: (c, i) => 74 + 24 * Math.sin((c / 32 + i / 7) * TAU), apart: () => 10 },
+};
+/** Lasers for the loud parts, soft beams for the quiet ones. They swap in the dark. */
+function shine(m, s, dt, dropped) {
+  const b = s.beam, quiet = ["calm", "breakdown", "silent"].includes(m.section), n = Math.floor(m.beat.count / 16);
+  if (n !== b.turn || dropped) { // something else every 16 beats, and on a drop
+    b.turn = n; b.rest = !dropped && m.section === "groove" && m.random(n + 500) < 0.3; // a groove goes without now and then
+    b.next = another(["fan", "cross", "sweep", "star"], b.next, m.random(n + 600 + (dropped ? 50 : 0)));
+  }
+  const soft = BEAMS === "soft" || (BEAMS === "auto" && (quiet || b.rest)), look = soft ? "soft" : b.next;
+  const wanted = BEAMS === "off" ? 0 : soft ? 0.35 + 0.65 * s.breath : quiet ? 0.25 : m.section === "build" ? 0.2 + 0.8 * s.wind : m.section === "drop" ? 1.5 : 0.45 + 0.55 * s.energy;
+  if (look !== b.look && (dropped || b.power < 0.03)) { b.look = look; b.power = 0; }
+  b.power += ((look === b.look ? wanted : 0) - b.power) * ease(dropped ? 100 : look === b.look ? 2.5 : 6, dt);
 }
 const bigEvery = (s) => (s.punch > 0.85 ? 2 : 4);
 /** Like squeeze, but only on big beats: shuts just before, stays shut for a moment, and opens again. */
@@ -1031,6 +1055,9 @@ function place(v, m, s, layer, i, dt, dropped) {
   layer.there = clamp((LAYERS - i - 1 + s.travel) / 0.6);
   layer.light = layer.grow * (0.42 + 0.3 * s.energy + 1.1 * kick + 0.5 * beat * s.sure + 0.8 * s.burst) * (v.playing ? 1 : 0.5) * clamp((layer.z - 0.8) / 2) * clamp((LAYERS + 0.4 - i - 1 + s.travel) / 2);
   layer.white = clamp(0.5 * kick + 0.7 * s.burst);
+  const look = looks[s.beam.look], open = clamp(0.6 * beat + 0.6 * kick + 0.8 * s.burst);
+  const near = clamp((layer.z - 1.5) / 3) * layer.there, lit = s.beam.look === "soft" ? 1 : 0.35 + 0.9 * kick + 0.35 * beat + 0.5 * s.burst;
+  layer.beam = [(look.aim(s.clock, i - s.travel, open) * TAU) / 360, (look.apart(s.clock, i, open) * TAU) / 360, look.count, layer.id % 2 ? 0 : s.beam.power * near * lit * s.set.beams * (v.playing ? 1 : 0.4)];
 }
 
 // ---- The show: drawing ----
@@ -1043,6 +1070,8 @@ uniform vec2 kinds;     // the catwalk's floor, and the one it had: 0 mirror, 1 
 uniform vec4 layer[N];  // z, cos, sin, size
 uniform vec4 light[N];  // colour, white
 uniform vec4 form[N];   // shape, direction of an arm or the gap between brackets, a number of its own
+uniform vec4 beam[N];   // which way, how far apart, how many, how strong
+uniform float softly;   // 1 for soft beams, 0 for lasers
 uniform float there[N]; // 0 while it fades in, far away
 uniform vec2 blocks;    // around the lights, the hall
 uniform vec3 one, two;
@@ -1113,6 +1142,20 @@ float beside(float d, vec2 q, vec2 dir, float along, int i) {
   float lean = dot(dir, g / max(length(g), 1e-6)), s = -d * lean / (along * along + lean * lean);
   return min(d, length(vec2(outline(q + dir * s, layer[i].w, form[i]), along * s))); // measured where the ray comes closest
 }
+// The beams that leave the catwalk's edges at one place along the row. p: where the ray goes through their plane.
+float beams(vec2 p, vec2 dir, float along, float soft, vec4 b) {
+  float sum = 0.0;
+  for (float side = -1.0; side < 2.0; side += 2.0) {
+    vec2 q = vec2(p.x * side - WIDE, p.y), way = vec2(dir.x * side, dir.y);
+    float r = length(q), a = mod(atan(q.y, q.x) - b.x + 3.14159, 6.28318) - 3.14159;
+    float k = clamp(floor(a / b.y + 0.5 * b.z), 0.0, b.z - 1.0) - 0.5 * (b.z - 1.0), off = a - k * b.y, to = b.x + k * b.y;
+    if (cos(off) <= 0.0) continue; // behind the lamp
+    float d = r * abs(sin(off)) * along / length(vec2(along, dot(way, vec2(-sin(to), cos(to)))));
+    if (softly > 0.5) { float w = 0.05 + 0.13 * r; sum += 0.30 * exp(-d * d / (w * w)) * exp(-r * 0.3) * smoothstep(0.0, 0.3, r); }
+    else { float w = max(0.011, soft * 0.6); sum += (smoothstep(w + soft, w - soft, d) * 0.011 / w * 1.5 + 0.10 * exp(-d * 13.0)) * exp(-r * 0.09); }
+  }
+  return sum;
+}
 void main() {
   vec2 at = (2.0 * gl_FragCoord.xy - size) / size.y;
   vec3 ray = turn * normalize(vec3(at, zoom));
@@ -1153,7 +1196,7 @@ void main() {
       floor_ += both * (0.012 + 0.0032 * smoothstep(wide, 0.0, seam) / wide + 0.05 * run) * fade;
     }
     float rim = abs(abs(hit.x) - WIDE);
-    if (body) { rim = min(rim, WIDE) + min(-hit.y, hit.y + DEEP); floor_ += both * 0.01 * fade; }
+    if (body) { rim = (rim * abs(ray.y) + max(0.0, min(-hit.y, hit.y + DEEP)) * abs(ray.x)) / length(ray.xy); floor_ += both * 0.01 * fade; }
     else if (far > 0.5) rim *= -ray.y / length(ray.xy);
     floor_ += tube(rim, far > 0.5 ? 0.022 : 0.012, soft, vec4(mix(one, two, step(0.0, hit.x)) * (0.35 + 1.5 * run), 0.3 * run), 1.0) * fade;
     floor_ += haloed(rim, vec4(mix(one, two, step(0.0, hit.x)) * (0.35 + 1.5 * run), 0.0)) * fade;
@@ -1201,6 +1244,13 @@ void main() {
       }
     }
     for (int k = 0; k < 2; k++) {
+      float tb = t + 0.74 / ray.z;
+      if (k == 1 && beam[i].w > 0.002 && tb > 0.05 && tb < end) {
+        vec3 p = from + to * tb;
+        float dust = 0.55 + 0.9 * noise(p.xy * 1.3 + vec2(time * 0.35, layer[i].x * 0.2 - time * 0.2)); // haze drifting through
+        vec3 tint = mix(one, two, step(0.5, fract(form[i].w * 0.25))); // the row's colours in turn
+        all += beams(p.xy, to.xy, to.z, tb * pixel, beam[i]) * beam[i].w * dust * (tint * 1.7 + 0.12) * left * exp(-tb * 0.035);
+      }
       if ((k == 0 ? blocks.x : blocks.y) < 0.5) continue;
       float t0 = t + (k == 0 ? 0.03 : 0.95) / ray.z, t1 = t0 + (k == 0 ? 0.5 : 0.95) / ray.z;
       if (t1 < 0.05) continue;
@@ -1313,19 +1363,19 @@ function show(v, m) {
   gl.uniform3f(at("eye"), x + 0.12 * Math.sin(s.time * 0.21) * sway, y + 0.08 * Math.sin(s.time * 0.16) * o.waves, z);
   gl.uniform2f(at("size"), w, h);
   gl.uniform2f(at("kinds"), floors.indexOf(s.floor), floors.indexOf(s.floorWas));
-  const f = { zoom, far: out ? 1 : 0, away: out && s.shot !== "above" ? Math.sign(x) : 0, over: s.shot === "above" ? 0 : 1, time: s.time % 3600, travel: ((s.id - LAYERS + s.travel) * GAP) % 1100,
+  const f = { zoom, softly: s.beam.look === "soft" ? 1 : 0, far: out ? 1 : 0, away: out && s.shot !== "above" ? Math.sign(x) : 0, over: s.shot === "above" ? 0 : 1, time: s.time % 3600, travel: ((s.id - LAYERS + s.travel) * GAP) % 1100,
     thick: 0.032 * o.thick, glow: o.glow * (out ? 1.2 : 1), mirror: o.mirror, haze: o.haze * s.haze * s.fog * (0.7 + 0.5 * s.hit + 0.3 * s.breath), sea: s.sea * o.mirror, waves: o.waves, front: s.floorAt * 26, flash: o.flash * s.flash * 1.2, energy: s.energy };
   for (const name in f) gl.uniform1f(at(name), f[name]);
   const grey = (c) => blend(c, Array(3).fill(0.3 * c[0] + 0.55 * c[1] + 0.15 * c[2]), 0.65 * s.wind); // colour drains before a drop
-  const one = grey(s.one), two = grey(s.two), layers = [], lights = [], forms = [], theres = [];
+  const one = grey(s.one), two = grey(s.two), layers = [], lights = [], forms = [], theres = [], rays = [];
   for (const l of s.layers) {
     const col = scenes[l.kind].shape ? (l.id % 2 ? one : two) : l.id % 6 < 3 ? one : two, there = l.there;
     layers.push(l.z, Math.cos(l.angle), Math.sin(l.angle), l.size);
     lights.push(...col.map((q) => q * l.light * (out ? 1.35 : 1)), l.white);
     forms.push(scenes[l.kind].shape, ...(l.kind === "bracket" ? [l.gap, 0] : [-Math.cos(l.half), Math.sin(l.half)]), l.id % 97);
-    theres.push(there);
+    theres.push(there); rays.push(...l.beam);
   }
-  gl.uniform4fv(at("layer"), layers); gl.uniform4fv(at("light"), lights); gl.uniform4fv(at("form"), forms); gl.uniform1fv(at("there"), theres);
+  gl.uniform4fv(at("layer"), layers); gl.uniform4fv(at("light"), lights); gl.uniform4fv(at("form"), forms); gl.uniform1fv(at("there"), theres); gl.uniform4fv(at("beam"), rays);
   gl.uniform2f(at("blocks"), BLOCKS === "both" || BLOCKS === "lights" ? 1 : 0, BLOCKS === "both" || BLOCKS === "hall" ? 1 : 0);
   gl.uniform3fv(at("one"), one); gl.uniform3fv(at("two"), two);
   gl.uniform2fv(at("kicks"), Array.from({ length: 6 }, (_, i) => (s.kicks[i] ? [s.time - s.kicks[i].at, s.kicks[i].power] : [99, 0])).flat());
@@ -1464,7 +1514,7 @@ function debugOver(v, m) {
   const bright = `rgb(${s.one.map((x) => Math.round(255 * clamp(0.25 + 0.75 * x ** 0.45)))})`;
   const look = { t: v.t, dt: v.dt, w: v.w, h: v.h - 24, wave: v.wave, track: v.track, bars: (n) => v.bars(n), mix: (...a) => v.mix(...a), ink: "#f4f4f6", muted: "#a9a9b4", rule: "#3d3d47", paper: "#0c0c10", accent: bright, danger: "#ff6b6b", card: "rgba(8,8,12,0.62)" };
   g.save(); debug(look, m, g); g.restore();
-  const line = `${s.scene} for ${s.since} beats, ${s.floor} over ${s.ground}, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers, ${Math.round((s.fit?.size ?? 1) * 100)}% sharp`;
+  const line = `${s.scene} for ${s.since} beats, ${s.floor} over ${s.ground}, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers, beams ${s.beam.look} ${Math.round(s.beam.power * 100)}%, ${Math.round((s.fit?.size ?? 1) * 100)}% sharp`;
   g.font = "11px system-ui, sans-serif";
   const wide = Math.min(v.w - 10, g.measureText(line).width + 14);
   g.fillStyle = look.card; g.fillRect(5, v.h - 23, wide, 18);
