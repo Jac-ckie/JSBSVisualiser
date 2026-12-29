@@ -7,7 +7,7 @@ const code = readFileSync(new URL("../dist/music-brain.js", import.meta.url), "u
 
 test("the pasted file has only its own options, and no complaints", () => {
   assert.deepEqual(made.problems, []);
-  assert.deepEqual(made.options.map((o) => o.name), ["GENRE", "DEBUG", "HISTORY"]);
+  assert.deepEqual(made.options.map((o) => o.name), ["GENRE", "BAR", "DEBUG", "HISTORY"]);
 });
 // Like the real thing: windows of the latest 4096 samples, in blocks of 128, at uneven moments.
 for (const fps of [60, 144, 20]) test(`hears everything at ${fps} frames a second`, () => {

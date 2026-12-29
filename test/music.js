@@ -3,10 +3,11 @@ function dice(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) | 
 
 /**
  * plan: a list of [part, bars], where part is "full", "drums", "break" (no bass), "rise" (a build-up) or "rest".
+ * metre: beats in a bar. Other than 4, the drums mark its parts: 3+2 for 5, 3+3 for 6, 4+3 for 7.
  * pattern: "four" (on the floor), "break" (drum and bass) or "back" (rock).
  */
-export function song({ bpm = 124, rate = 44100, plan = [["full", 16]], pattern = "four", seed = 1, gain = 1 } = {}) {
-  const beat = 60 / bpm, bars = plan.reduce((n, [, b]) => n + b, 0), size = Math.ceil(bars * 4 * beat * rate);
+export function song({ bpm = 124, rate = 44100, plan = [["full", 16]], pattern = "four", metre = 4, seed = 1, gain = 1 } = {}) {
+  const beat = 60 / bpm, bars = plan.reduce((n, [, b]) => n + b, 0), size = Math.ceil(bars * metre * beat * rate);
   const left = new Float32Array(size), right = new Float32Array(size), rnd = dice(seed);
   const truth = { beats: [], bars: [], kicks: [], snares: [], hats: [], drops: [], parts: [] };
   const add = (t, long, f, pan = 0) => {
@@ -20,27 +21,27 @@ export function song({ bpm = 124, rate = 44100, plan = [["full", 16]], pattern =
   const chord = (t, long, root, loud) => [0, root === 57 ? 3 : 4, 7, 12].forEach((n, i) => add(t, long, (x) => loud * Math.min(1, x * 40) * Math.min(1, (long - x) * 20) * (Math.sin(2 * Math.PI * hz(root + n) * x) + 0.3 * Math.sin(4 * Math.PI * hz(root + n) * x)), i % 2 ? 0.4 : -0.4));
   let bar = 0, held = 0;
   for (const [part, count] of plan) {
-    truth.parts.push([part, bar * 4 * beat]);
-    if (part === "full" && held >= 2) truth.drops.push(bar * 4 * beat);
+    truth.parts.push([part, bar * metre * beat]);
+    if (part === "full" && held >= 2) truth.drops.push(bar * metre * beat);
     held = part === "break" || part === "rise" ? held + count : 0;
     for (let b = 0; b < count; b++, bar++) {
-      const t = bar * 4 * beat, root = roots[bar % 4];
+      const t = bar * metre * beat, root = roots[bar % 4];
       truth.bars.push(t);
-      for (let i = 0; i < 4; i++) truth.beats.push(t + i * beat);
+      for (let i = 0; i < metre; i++) truth.beats.push(t + i * beat);
       if (part === "rest") continue;
-      if (part !== "drums") chord(t, 4 * beat, root, part === "break" ? 0.05 : 0.035);
+      if (part !== "drums") chord(t, metre * beat, root, part === "break" ? 0.05 : 0.035);
       if (part === "rise") {
         const from = b / count;
-        for (let i = 0; i < 4 * (b >= count / 2 ? 4 : 2); i++) hat(t + (i * beat) / (b >= count / 2 ? 4 : 2));
+        for (let i = 0; i < metre * (b >= count / 2 ? 4 : 2); i++) hat(t + (i * beat) / (b >= count / 2 ? 4 : 2));
         let low = 0;
-        add(t, 4 * beat, (x) => { const n = rnd() - 0.5; low += (n - low) * 0.3; return (0.02 + 0.16 * (from + x / (4 * beat) / count)) * (n - low); });
+        add(t, metre * beat, (x) => { const n = rnd() - 0.5; low += (n - low) * 0.3; return (0.02 + 0.16 * (from + x / (metre * beat) / count)) * (n - low); });
       }
       if (part === "full" || part === "drums") {
-        const [k, s] = { four: [[0, 1, 2, 3], [1, 3]], break: [[0, 2.5], [1, 3]], back: [[0, 2, 2.5], [1, 3]] }[pattern];
+        const [k, s] = { four: [[0, 1, 2, 3], [1, 3]], break: [[0, 2.5], [1, 3]], back: [[0, 2, 2.5], [1, 3]], 3: [[0], [1, 2]], 5: [[0, 3], [2, 4]], 6: [[0, 3], [2, 5]], 7: [[0, 2, 4], [1, 3, 6]] }[metre === 4 ? pattern : metre];
         k.forEach((x) => kick(t + x * beat));
         s.forEach((x) => snare(t + x * beat));
-        for (let i = 0; i < 4; i++) hat(t + (i + 0.5) * beat);
-        if (part === "full") for (let i = 0; i < 8; i++) if (pattern !== "four" || i % 2) add(t + (i * beat) / 2, beat * 0.45, (x) => 0.13 * Math.min(1, x * 100) * Math.exp(-x * 4) * Math.sin(2 * Math.PI * hz(root - 24) * x));
+        for (let i = 0; i < metre; i++) hat(t + (i + 0.5) * beat);
+        if (part === "full") for (let i = 0; i < metre * 2; i++) if (pattern !== "four" || i % 2) add(t + (i * beat) / 2, beat * 0.45, (x) => 0.13 * Math.min(1, x * 100) * Math.exp(-x * 4) * Math.sin(2 * Math.PI * hz(root - 24) * x));
       }
     }
   }

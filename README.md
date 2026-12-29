@@ -22,7 +22,7 @@ engine.setMap(await mapTrack(left, right, rate));     // optional: hear a file b
 |---|---|
 | `v.kick`, `v.snare`, `v.hat` | `.hit` (how hard, only in the frame it happens), `.pulse` (jumps, then falls), `.count`, `.since` |
 | `v.beat` | `.on`, `.phase`, `.pulse`, `.count`, `.bpm`, `.period`, `.next`, `.sure` |
-| `v.bar` | `.on`, `.phase`, `.beat` (0 to 3), `.count`, `.sure` |
+| `v.bar` | `.on`, `.phase`, `.beat` (0 is the 1), `.length` (3 to 7 beats), `.count`, `.sure` |
 | `v.song` | `.energy`, `.swell`, `.build`, `.drop`, `.since`, `.section`: silent, calm, groove, breakdown, build or drop |
 | `v.song.ahead` | `.drop` and `.in`: seconds until the next drop and section, with a map. `Infinity` if unknown |
 | `v.style` | `.name`, `.source`, and how a show for it should behave: `.hit`, `.flow`, `.fade`, `.turn`, `.stay`, `.sweep`, `.bold` |
@@ -61,7 +61,7 @@ code → compile (check, find options) → sandboxed frame → worker → Stage:
 
 - KayPlay passes on `v.track.bpm` from a Navidrome server since 0.60.1, after a rescan. Given a tempo, the listener finds it far more reliably.
 - Sound is measured after KayPlay's mute, so a muted player shows silence.
-- Bars are taken to have 4 beats. A waltz gets its beats right, but not its bars.
+- Bars of 3 to 7 beats are recognised, but the 1 is still a judgement: the usual mistake is taking beat 3 for it. `v.bar.sure` tells how clear it is. In 6/8 the beats counted are usually the slow ones.
 - Drops and sections are tuned to electronic and pop music. In classical music they mean little.
 - The page's own policy, if it has one, must allow `blob:` for the audio worklet (or pass `workletUrl`) and inline scripts in the sandbox frame.
 - How `v.bars` and the loudness values scale is matched to the reference by description. Next to KayPlay itself they may differ a little.

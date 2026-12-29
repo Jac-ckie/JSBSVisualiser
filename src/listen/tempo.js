@@ -1,6 +1,9 @@
 // Finds the tempo and where the beats fall, from how suddenly the music got louder at each step.
 const LOOK = 800; // steps to look back over: 8 seconds
 const LEAST = 280;
+// How much each part of the sound (low to high) says that a hit is on the beat, for the beat itself and a quarter
+// of a beat later, against the same half a beat on. Learned from real songs.
+const ONBEAT = [1.25, 1.72, 2.12, 2.15, 0.38, -0.37, -0.46, -0.22];
 const SLOWEST = 109, FASTEST = 30; // steps per beat: 55 to 200 BPM
 
 export class Tempo {
@@ -18,11 +21,23 @@ export class Tempo {
     this.doubt = 0;
     this.rival = null;
     this.looks = 0; // how long this tempo has held
+    this.side = 0; // above 0: the grid is on the beat, below: between the beats
   }
   /** The music skipped: what came before says nothing about where the beats are now, but the tempo likely holds. */
-  jump() { this.from = this.count; this.offbeat = 9; }
+  jump() { this.side = 0; this.from = this.count; this.offbeat = 9; }
   add(x) { this.env[this.count++ & 1023] = x; }
 
+  /** What sounded during one beat: 4 quarters of 4 parts. True if the grid turned out to be between the beats, and moved. */
+  weigh(hits) {
+    let says = 0;
+    for (let i = 0; i < 8; i++) says += ONBEAT[i] * (hits[i] - hits[i + 8]);
+    this.side = Math.max(-12, Math.min(12, this.side * 0.96 + says));
+    if (this.side > -6 || !this.grid) return false;
+    this.grid.start += this.grid.period / 2;
+    this.side = 3;
+    this.offbeat = 0;
+    return true;
+  }
   /** Looks again. bpm and wide say where the tempo is likely to be, wide in octaves. */
   look(bpm, wide) {
     const n = Math.min(LOOK, this.count - this.from);
@@ -95,13 +110,14 @@ export class Tempo {
     const start = this.count - 1 - back;
     if (!held || Math.abs(held.period / exact - 1) > 0.04) {
       this.grid = { period: exact, start };
-      this.offbeat = 0;
+      this.offbeat = this.side = 0;
       if (!held) this.looks = 0;
       return;
     }
     let off = (start - held.start) / exact;
     off -= Math.round(off);
     if (Math.abs(off) > 0.25) { // hats between the beats must not pull the grid over
+      if (this.side > 3) return;
       const now = held.start + Math.round((this.count - 1 - held.start) / exact) * exact;
       const keep = comb(exact, (((this.count - 1 - now) % exact) + exact) % exact, 0.985);
       if (top < keep * 1.15 || ++this.offbeat < 3) return;

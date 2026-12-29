@@ -34,6 +34,7 @@ const HAZE = 60; // Haze, 0 to 100 | 0 is clear, 100 is thick.
 const FLASH = 50; // Flash on a drop, 0 to 100 | 0 is none. Turn it down if flashing lights bother you.
 // --- Listening ---
 const GENRE = "auto"; // Expect: auto = The track's genre, off = Anything, house = House and dance, techno = Techno, trance = Trance, dnb = Drum and bass, bass = Dubstep and trap, synth = Synthwave and electro, pop = Pop, hiphop = Hip-hop, rnb = R&B and soul, funk = Funk and disco, rock = Rock, punk = Punk, metal = Metal, latin = Latin and Afro, reggae = Reggae and dub, lofi = Lo-fi and downtempo, acoustic = Folk and country and blues, jazz = Jazz, classical = Classical, cinema = Soundtracks, ambient = Ambient | Without a genre in the track, it goes by how the music sounds.
+const BAR = "auto"; // Beats in a bar: auto = Find out, 3 = 3 (waltz), 4 = 4 (most songs), 5 = 5, 6 = 6, 7 = 7 | If a song counts wrong, say it here.
 // --- Advanced ---
 const QUALITY = "auto"; // Quality: auto = As sharp as runs smoothly, sharp = Sharpest, balanced = Balanced, light = Lightest
 const DEBUG = false; // Debug view | Shows what it hears and what the director chose.
@@ -120,6 +121,7 @@ var Ears = (() => {
 
   var LOOK = 800;
   var LEAST = 280;
+  var ONBEAT = [1.25, 1.72, 2.12, 2.15, 0.38, -0.37, -0.46, -0.22];
   var SLOWEST = 109;
   var FASTEST = 30;
   var Tempo = class {
@@ -137,14 +139,27 @@ var Ears = (() => {
       this.doubt = 0;
       this.rival = null;
       this.looks = 0;
+      this.side = 0;
     }
     /** The music skipped: what came before says nothing about where the beats are now, but the tempo likely holds. */
     jump() {
+      this.side = 0;
       this.from = this.count;
       this.offbeat = 9;
     }
     add(x) {
       this.env[this.count++ & 1023] = x;
+    }
+    /** What sounded during one beat: 4 quarters of 4 parts. True if the grid turned out to be between the beats, and moved. */
+    weigh(hits) {
+      let says = 0;
+      for (let i = 0; i < 8; i++) says += ONBEAT[i] * (hits[i] - hits[i + 8]);
+      this.side = Math.max(-12, Math.min(12, this.side * 0.96 + says));
+      if (this.side > -6 || !this.grid) return false;
+      this.grid.start += this.grid.period / 2;
+      this.side = 3;
+      this.offbeat = 0;
+      return true;
     }
     /** Looks again. bpm and wide say where the tempo is likely to be, wide in octaves. */
     look(bpm, wide) {
@@ -176,7 +191,7 @@ var Ears = (() => {
         const i = Math.floor(x);
         return a[i] + ((a[i + 1] ?? a[i]) - a[i]) * (x - i);
       };
-      const plain = (p) => {
+      const plain2 = (p) => {
         let s = 0, w = 0;
         for (let k = 1; k <= 4 && p * k < far - 1; k++) {
           s += between(same, p * k);
@@ -186,7 +201,7 @@ var Ears = (() => {
       };
       const rate = (p) => {
         const near = Math.log2(60 * this.steps / p / bpm) / wide;
-        return plain(p) * Math.exp(-0.5 * near * near);
+        return plain2(p) * Math.exp(-0.5 * near * near);
       };
       const best = (from, to, step) => {
         let top2 = -1, found = from;
@@ -207,7 +222,7 @@ var Ears = (() => {
         else this.looks = 0;
         this.looks++;
       }
-      const sure = Math.max(0, plain(period));
+      const sure = Math.max(0, plain2(period));
       if (sure < 0.1 || score <= 0) return this.lose();
       this.doubt = 0;
       this.sure += (Math.min(1, sure * 1.8) - this.sure) * (held ? 0.4 : 1);
@@ -234,13 +249,14 @@ var Ears = (() => {
       const start = this.count - 1 - back;
       if (!held || Math.abs(held.period / exact - 1) > 0.04) {
         this.grid = { period: exact, start };
-        this.offbeat = 0;
+        this.offbeat = this.side = 0;
         if (!held) this.looks = 0;
         return;
       }
       let off = (start - held.start) / exact;
       off -= Math.round(off);
       if (Math.abs(off) > 0.25) {
+        if (this.side > 3) return;
         const now = held.start + Math.round((this.count - 1 - held.start) / exact) * exact;
         const keep = comb(exact, ((this.count - 1 - now) % exact + exact) % exact, 0.985);
         if (top < keep * 1.15 || ++this.offbeat < 3) return;
@@ -341,6 +357,150 @@ var Ears = (() => {
     return { ...to, name, source: !name ? "" : style !== "auto" ? "chosen" : tagged ? "genre" : "ear" };
   }
 
+  var WEIGHTS = [[0.59, -0.1, -0.31, -0.17, 0.11, 0.07, 0.12, 0.03, -0.39, -0.26, -0.04, -0.09, -0.27, -0.07, -0.03, -0.16, 0.58, 0.01, -0.07, -0.02, 0.14, -0.2, 0.19, 0.22, 0.03, 0.11, 0.18, 0.03, 0.03, 0.05, 0.11, -0.02, 0.07, 0.08, -0.15, -0.04, 0.07, -0.17, -0.04, -0.04, -0.04, -0.34, 0.31, 0.2, 0.11, -0.45, 0.7, -0.08, -0.21, -0.05, 0.11, -0.12, -0.18], [0.06, -0.2, -0.12, 0.08, -0.09, -0.12, 0.01, 0.04, 0.24, -0.07, 0.01, 0.13, -0, 0.14, 0.11, -0, -0.05, 0.02, 0.01, -0.25, 0.31, -0.43, 0.12, 0.18, 0.15, -0.26, -0.06, -0.2, -0.02, 0.18, 0.2, 0.05, -0.09, 0.27, -0.01, -0.1, 0.18, -0.03, -0.04, 0.03, 0.2, -0.17, 0.04, -0.46, 0.04, 0.34, 0.02, -0.74, -0.1, 0.47, 0.1, -0.03, 0.12], [-0.26, 0.19, 0.17, 0.14, -0.08, -0.07, -0.1, -0.01, 0.08, 0.12, 0.07, -0.08, 0.22, 0.02, -0.09, 0.1, -0.33, 0, 0.07, 0.05, -0.18, 0.55, -0.04, -0.27, -0.08, 0.12, 0.02, 0.11, -0.02, -0.44, -0.23, -0.06, -0.14, -0.35, 0.01, -0.01, -0.16, 0.43, 0.03, -0.07, 0.12, 0.2, -0.45, 0.31, 0.33, -0.01, -0.46, 0.67, 0.24, -0.29, -0.08, 0.15, -0.16], [-0.39, 0.12, 0.26, -0.05, 0.06, 0.12, -0.03, -0.06, 0.07, 0.2, -0.05, 0.04, 0.05, -0.08, 0.01, 0.06, -0.2, -0.03, -0.01, 0.22, -0.26, 0.09, -0.27, -0.13, -0.1, 0.03, -0.14, 0.06, 0.01, 0.21, -0.09, 0.03, 0.16, -0, 0.14, 0.15, -0.09, -0.23, 0.05, 0.07, -0.28, 0.31, 0.1, -0.04, -0.48, 0.12, -0.26, 0.15, 0.06, -0.13, -0.13, 0.01, 0.21]];
+
+  var LENGTHS = [3, 4, 5, 6, 7];
+  var WINDOW = 16;
+  var log = (x) => Math.log(x + 1e-6);
+  var plain = (r) => [...r.hits, ...Array.from(r.level, (x) => 0.5 * log(x / r.n)), 0.5 * log(r.loud / r.n)];
+  var unit = (a) => {
+    let s = 0;
+    for (const x of a) s += x * x;
+    s = Math.sqrt(s) || 1;
+    return Float32Array.from(a, (x) => x / s);
+  };
+  var alike = (a, b) => {
+    let s = 0;
+    for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+    return s;
+  };
+  function clues(past) {
+    const now = past[past.length - 1], n = past.length, dims = now.p.length, out = [];
+    const mean = new Float32Array(dims), wide = new Float32Array(dims);
+    for (const b of past) for (let i = 0; i < dims; i++) mean[i] += b.p[i] / n;
+    for (const b of past) for (let i = 0; i < dims; i++) wide[i] += (b.p[i] - mean[i]) ** 2 / n;
+    const z = (b, i) => Math.max(-3, Math.min(3, (b.p[i] - mean[i]) / (Math.sqrt(wide[i]) + (i < 16 ? 0.06 : 0.1))));
+    const before = past[n - 2] || now;
+    now.z = Float32Array.from({ length: dims }, (_, i) => z(now, i));
+    for (let i = 0; i < dims; i++) out.push(now.z[i]);
+    for (let i = 0; i < dims; i++) out.push(z(before, i));
+    const news = ["notes", "bass"].flatMap((k) => {
+      const four = new Float32Array(now[k].length);
+      for (const b of past.slice(-5, -1)) for (let i = 0; i < four.length; i++) four[i] += b[k][i];
+      return [1 - alike(now[k], before[k]), 1 - alike(now[k], unit(four))];
+    });
+    let jump = 0;
+    for (let i = 16; i < dims; i++) jump += Math.abs(now.p[i] - before.p[i]);
+    news.push(jump);
+    now.news = news;
+    for (let i = 0; i < news.length; i++) {
+      let m = 0, w = 0;
+      for (const b of past) m += (b.news?.[i] || 0) / n;
+      for (const b of past) w += ((b.news?.[i] || 0) - m) ** 2 / n;
+      out.push(Math.max(-3, Math.min(4, (news[i] - m) / (Math.sqrt(w) + 0.03))), Math.max(-3, Math.min(4, ((before.news?.[i] || 0) - m) / (Math.sqrt(w) + 0.03))));
+    }
+    return out;
+  }
+  function echo(past, ago) {
+    const now = past[past.length - 1], then = past[past.length - 1 - ago];
+    if (!then?.z) return null;
+    let s = 0, a = 0.5, b = 0.5;
+    for (let i = 0; i < now.z.length; i++) {
+      s += now.z[i] * then.z[i];
+      a += now.z[i] ** 2;
+      b += then.z[i] ** 2;
+    }
+    return 0.7 * (s / Math.sqrt(a * b)) + 0.3 * alike(now.notes, then.notes);
+  }
+  var hear = (r) => ({ p: plain(r), notes: unit(r.notes), bass: unit(r.bass) });
+  var PLACES = { 3: [0, 2, 3], 4: [0, 2, 1, 3], 5: [0, 2, 4, 4, 3], 6: [0, 2, 3, 1, 2, 3], 7: [0, 2, 4, 4, 4, 4, 3] };
+  var HOW = { trust: 0.7, echo: 1.8, change: 5e-4, lost: 1e-3, often: { 3: 0.12, 4: 0.76, 5: 0.03, 6: 0.05, 7: 0.04 }, hold: 1.5 };
+  var Metre = class {
+    constructor(weights = WEIGHTS) {
+      this.weights = weights;
+      this.fixed = 0;
+      this.clear();
+    }
+    /** Another song: nothing is known. */
+    clear() {
+      this.length = this.fixed || 4;
+      this.one = 0;
+      this.sure = 0;
+      this.beats = 0;
+      this.next = null;
+      this.past = [];
+      this.odds = Object.fromEntries(LENGTHS.map((m) => [m, new Float64Array(m).fill(HOW.often[m] / m)]));
+    }
+    /** The place in the song isn't certain anymore, but the length of its bars likely stays. */
+    slip() {
+      this.next = null;
+      this.past = [];
+      this.beats = Math.min(this.beats, 4);
+      for (const m of LENGTHS) this.odds[m].fill(this.odds[m].reduce((a, b) => a + b, 0) / m);
+    }
+    /** Say how long bars are. 0 to find out. */
+    fix(length) {
+      if (length !== this.fixed) {
+        this.fixed = length;
+        this.clear();
+      }
+    }
+    add(beat, sounds) {
+      const { past, odds } = this;
+      if (past.length && beat !== this.last + 1) this.slip();
+      this.last = beat;
+      this.past.push(hear(sounds));
+      if (this.past.length > WINDOW) this.past.shift();
+      this.beats++;
+      let ends = 0, all = 0;
+      for (const m of LENGTHS) ends += odds[m][m - 1];
+      for (const m of LENGTHS) {
+        const o = odds[m], end = o[m - 1];
+        for (let i = m - 1; i > 0; i--) o[i] = o[i - 1];
+        o[0] = end * (1 - HOW.change) + ends * HOW.change * HOW.often[m];
+        for (let i = 0; i < m; i++) o[i] = o[i] * (1 - HOW.lost) + HOW.lost * HOW.often[m] / m;
+      }
+      const x = clues(this.past);
+      if (this.past.length >= 5) {
+        const say = this.weights.map((w) => {
+          let s = w[x.length];
+          for (let i = 0; i < x.length; i++) s += w[i] * x[i];
+          return s;
+        });
+        const top = Math.max(...say), p = say.map((s) => Math.exp(s - top)), sum = p.reduce((a, b) => a + b, 0);
+        const fits = p.map((q) => Math.log(Math.max(0.02, 4 * q / sum)));
+        fits.push(Math.log(Math.max(0.02, 4 * (sum - p[0]) / 3 / sum)));
+        const echoes = LENGTHS.map((m) => echo(this.past, m)), known = echoes.filter((e) => e !== null), mean = known.reduce((a, b) => a + b, 0) / (known.length || 1);
+        LENGTHS.forEach((m, k) => {
+          const again = known.length === LENGTHS.length ? HOW.echo * (echoes[k] - mean) : 0;
+          for (let i = 0; i < m; i++) odds[m][i] *= Math.exp(HOW.trust * fits[PLACES[m][i]] + again);
+        });
+      }
+      for (const m of LENGTHS) {
+        if (this.fixed && m !== this.fixed) odds[m].fill(0);
+        for (const o of odds[m]) all += o;
+      }
+      for (const m of LENGTHS) for (let i = 0; i < m; i++) odds[m][i] /= all || 1;
+      this.choose(beat);
+    }
+    /** Say which beat plays, so that a new count starts exactly on its 1. */
+    settle(beat) {
+      if (!this.next || beat < this.next.one) return;
+      Object.assign(this, this.next);
+      this.next = null;
+    }
+    choose(beat) {
+      let best = null;
+      this.settle(beat);
+      for (const m of LENGTHS) for (let i = 0; i < m; i++) if (!best || this.odds[m][i] > best.odds) best = { m, i, odds: this.odds[m][i] };
+      const place = ((beat - this.one) % this.length + this.length) % this.length, now = this.odds[this.length][place];
+      this.sure = now;
+      if (best.m === this.length && best.i === place) return;
+      const comes = (best.i + 1) % best.m === 0;
+      if (this.beats > 6 && comes && best.odds > now * HOW.hold) this.next = { length: best.m, one: beat + 1, sure: best.odds };
+    }
+  };
+
   var STEPS = 100;
   var KEEP = 512;
   var clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
@@ -376,6 +536,8 @@ var Ears = (() => {
         return hz < 180 || hz > 2200 ? -1 : ((Math.round(12 * Math.log2(hz / 440)) + 9) % 12 + 12) % 12;
       });
       this.tempo = new Tempo(STEPS);
+      this.metre = new Metre();
+      this.bass = [38, 200].map((hz) => Math.round(hz * this.tones.size / rate));
       this.step = 0;
       this.history = new Array(KEEP).fill(null);
       this.events = [];
@@ -397,14 +559,8 @@ var Ears = (() => {
       this.maybe = null;
       this.lastHit = { kick: -9, snare: -9, hat: -9 };
       this.chroma = new Float32Array(12);
-      this.chromaSlow = new Float32Array(12);
-      this.chromaBeat = null;
-      this.metre = new Float32Array(4);
-      this.settled = false;
-      this.metred = 0;
-      this.rivalOne = null;
-      this.one = 0;
-      this.beatHits = { kick: 0, snare: 0 };
+      this.metre.clear();
+      this.open();
       this.locked = false;
       this.topAmp = QUIET;
       this.topLow = QUIET / 10;
@@ -447,6 +603,7 @@ var Ears = (() => {
     /** Call after a seek. */
     jump() {
       this.tempo.jump();
+      this.metre.slip();
       this.snares = [];
       this.away = this.rest = 0;
     }
@@ -519,12 +676,12 @@ var Ears = (() => {
       this.follow(amp, power);
       if (notes) for (let i = 0; i < 12; i++) {
         this.chroma[i] += (notes[i] - this.chroma[i]) * ease(60);
-        this.chromaSlow[i] += (notes[i] - this.chromaSlow[i]) * ease(20);
       }
       this.hits();
       if (!this.silent && this.step % (this.tempo.grid ? 40 : 20) === 0) this.tempo.look(...this.expected());
       if (this.silent > 2 && this.tempo.grid) this.tempo.reset();
       this.count();
+      this.gather(amp, power, notes);
       this.sections();
       this.history[this.step % KEEP] = this.state();
     }
@@ -547,7 +704,6 @@ var Ears = (() => {
         this.usual = Math.max(this.usual, low);
         say("kick", low, at);
         this.kicks++;
-        this.beatHits.kick = Math.max(this.beatHits.kick, low);
         this.maybeDrop(at, low);
       }
       if (mid > Math.max(t.snare, f.mid.about * 1.5) && at - this.lastHit.snare > t.gap && !(this.maybe?.mid > mid)) this.maybe = { at, mid, high: 0, body: 0, steps: 3 };
@@ -563,7 +719,6 @@ var Ears = (() => {
         say("snare", m.mid, m.at);
         this.snares.push(m.at);
         if (this.snares.length > 12) this.snares.shift();
-        this.beatHits.snare = Math.max(this.beatHits.snare, m.mid);
         this.maybe = null;
       } else if (--m.steps < 0) {
         if (m.hat) say("hat", m.hat, m.at);
@@ -634,39 +789,44 @@ var Ears = (() => {
     }
     // Counts beats. The position glides towards what was measured and never goes back, so no beat comes twice.
     count() {
-      const grid = this.tempo.grid, before = Math.floor(this.pos);
+      const grid = this.tempo.grid;
       if (grid) {
         const off = (this.step - 1 - grid.start) / grid.period + 0.01 * STEPS / grid.period - this.pos;
         const wrong = off - Math.round(off);
         if (!this.locked) {
           this.pos += off - Math.floor(off);
-          this.metre.fill(0);
-          this.settled = false;
-          this.metred = 0;
-          this.rivalOne = null;
+          this.metre.slip();
         } else this.pos += Math.max(0.2 / grid.period, 1 / grid.period + wrong * ease(4));
       } else if (!this.silent) this.pos += clamp(this.tune.bpm, 60, 100) / 60 / STEPS;
       this.locked = !!grid;
-      if (Math.floor(this.pos) === before || !grid) return;
-      const beat = Math.floor(this.pos) - 1, { kick, snare } = this.beatHits;
-      let change = 0;
-      if (this.chromaBeat) for (let i = 0; i < 12; i++) change += Math.max(0, this.chromaSlow[i] - this.chromaBeat[i]);
-      this.chromaBeat = Float32Array.from(this.chromaSlow);
-      for (let i = 0; i < 4; i++) this.metre[i] *= 0.94;
-      this.metre[beat & 3] += change * 1.5 + 0.35 * kick;
-      this.metre[beat + 1 & 3] += 0.2 * snare;
-      this.metre[beat + 3 & 3] += 0.2 * snare;
-      this.beatHits = { kick: 0, snare: 0 };
-      const top = this.metre.indexOf(Math.max(...this.metre)), now = Math.floor(this.pos) & 3;
-      const better = top !== this.one && this.metre[top] > this.metre[this.one] * (this.settled ? 1.3 : 1.12);
-      if (!better || this.rivalOne?.one !== top) this.rivalOne = better ? { one: top, beats: 0 } : null;
-      else this.rivalOne.beats++;
-      this.metred++;
-      if (this.rivalOne && now === top && this.rivalOne.beats >= (this.settled ? 12 : 2)) {
-        this.one = top;
-        this.rivalOne = null;
+    }
+    // Everything that sounds during a beat, for finding the bars. Starts a little early: hits are rarely exactly on time.
+    open() {
+      this.now = { hits: new Float32Array(16), level: new Float32Array(4), loud: 0, notes: new Float32Array(12), bass: new Float32Array(16), n: 0, tones: 0 };
+    }
+    gather(amp, power, notes) {
+      this.metre.settle(Math.floor(this.pos));
+      const early = this.pos + 0.12, beat = Math.floor(early), now = this.now, slot = Math.floor((early - beat) * 4);
+      if (beat !== this.gathering) {
+        if (this.locked && now.n > 10) {
+          if (this.tempo.weigh(now.hits)) this.metre.slip();
+          else this.metre.add(this.gathering, now, this.time);
+        }
+        this.gathering = beat;
+        this.open();
+        return this.gather(amp, power, notes);
       }
-      if (this.metred >= 16) this.settled = true;
+      let k = 0;
+      for (const name in this.flux) {
+        now.hits[slot * 4 + k] = Math.max(now.hits[slot * 4 + k], this.flux[name].now);
+        now.level[k++] += power[name];
+      }
+      now.loud += amp;
+      now.n++;
+      if (!notes) return;
+      for (let i = 0; i < 12; i++) now.notes[i] += notes[i];
+      for (let i = this.bass[0]; i < this.bass[1] && i < this.bass[0] + 16; i++) now.bass[i - this.bass[0]] += this.toneMags[i];
+      now.tones++;
     }
     sections() {
       const since = this.time - this.dropAt, beats = this.pos - this.dropBeat;
@@ -688,15 +848,15 @@ var Ears = (() => {
       this.events.push({ t: this.time, kind: "section", name });
     }
     state() {
-      const m = this.metre, sum = m[0] + m[1] + m[2] + m[3];
       return {
         t: this.time,
         pos: this.pos,
         bpm: this.bpm,
         sure: this.tempo.grid ? this.tempo.sure : 0,
         pace: this.bpm || clamp(this.tune.bpm, 60, 100),
-        one: this.one,
-        barSure: sum ? clamp((m[this.one] / sum - 0.25) * 4) : 0,
+        one: this.metre.one,
+        metre: this.metre.length,
+        barSure: this.metre.sure,
         energy: this.energy,
         swell: this.swell,
         build: this.build,
@@ -756,6 +916,7 @@ function hear(v) {
   const track = v.track || {}, id = [track.title, track.artist, track.album].join("\n");
   if (!ear || ear.rate !== v.rate) { ear = new Listener(v.rate || 44100, { style: GENRE }); seen = trackNow = null; missed = joined = 0; mem = fresh(); trail = []; }
   if (ear.chosen !== GENRE) ear.setStyle(GENRE);
+  ear.metre.fix(+BAR || 0);
   const tags = [id, track.genre, track.mood, track.bpm].join("\n");
   if (tags !== trackNow) {
     const other = trackNow === null || !trackNow.startsWith(id + "\n");
@@ -786,7 +947,7 @@ function hear(v) {
 // ---- What it knows, as simple as possible to use ----
 function fresh() { return { pos: null, beats: 0, bars: 0, hits: {} }; }
 // m.kick, m.snare, m.hat, m.drop: hit (how hard, only in the frame it happens), pulse (jumps, then falls), count, since
-// m.beat: on, phase, pulse, count, bpm (0 if unknown), period, next, sure     m.bar: on, phase, beat (0 to 3), count, sure
+// m.beat: on, phase, pulse, count, bpm (0 if unknown), period, next, sure     m.bar: on, phase, beat (0 is the 1), length (3 to 7 beats), count, sure
 // m.energy, m.swell, m.build: 0 to 1     m.section: silent, calm, groove, breakdown, build or drop     m.since: seconds in it
 // m.style: name, source, and hit, flow, fade, turn, stay, sweep, bold: how a show should behave     m.notes: C to B
 // m.every(8): true once every 8 beats     m.random(n): chance, always the same for the same n and track
@@ -801,11 +962,11 @@ function understand(v, s, events) {
     m[kind] = { hit, pulse: h.pulse, count: h.count, since: v.t - h.at };
   }
   const before = mem.pos ?? s.pos, pos = (mem.pos = Math.max(before, s.pos)), beat = Math.floor(pos), phase = pos - beat;
-  const on = v.playing && beat > Math.floor(before), number = (((beat - s.one) % 4) + 4) % 4, period = 60 / s.pace;
+  const on = v.playing && beat > Math.floor(before), long = s.metre, number = (((beat - s.one) % long) + long) % long, period = 60 / s.pace;
   if (on) mem.beats++;
   if (on && !number) mem.bars++;
   m.beat = { on, phase, count: mem.beats, bpm: s.bpm, period, next: (1 - phase) * period, sure: s.sure, pulse: v.playing ? Math.exp(-phase * period * 6) : 0 };
-  m.bar = { on: on && !number, phase: (number + phase) / 4, beat: number, count: mem.bars, sure: s.barSure };
+  m.bar = { on: on && !number, phase: (number + phase) / long, beat: number, length: long, count: mem.bars, sure: s.barSure };
   m.every = (beats) => v.playing && Math.floor(pos / beats) > Math.floor(before / beats);
   let seed = 7;
   for (const c of trackNow.split("\n")[0]) seed = (seed * 31 + c.charCodeAt(0)) % 99991;
@@ -888,7 +1049,7 @@ function colours(v, m, s) {
 let stage = null;
 function opening() {
   return { layers: [], travel: 0, base: 0, spin: 0, way: 1, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre, 0], twist: 0, wish: 0, lean: 0, leanAt: null, leanBy: 0, stayed: 0, past: [], pick: 0, held: 0,
-    sure: 0, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "", beam: { look: "soft", next: "fan", power: 0, turn: -1, rest: false } };
+    sure: 0, known: 0, long: 4, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "", beam: { look: "soft", next: "fan", power: 0, turn: -1, rest: false } };
 }
 const another = (list, not, chance) => { const rest = list.filter((x) => x !== not); return rest[Math.floor(chance * rest.length)] ?? not; };
 /** How far each layer should be turned from the one in front, in degrees. */
@@ -909,7 +1070,8 @@ function direct(v, m, s) {
   s.time += dt;
   if (s.clock === null || Math.abs(heard - s.clock) > 0.75) s.clock = heard;
   else if (v.playing) s.clock += Math.max(0, dt / m.beat.period + (heard - s.clock) * ease(4, dt));
-  s.bar = m.bar.beat - Math.floor(heard);
+  s.bar = m.bar.beat - Math.floor(heard); s.long = m.bar.length;
+  s.known += (smooth((m.bar.sure - 0.35) / 0.4) - s.known) * ease(1.5, dt); // how clear it is which beat is the 1
   s.hit += (m.kick.pulse * s.punch - s.hit) * ease(16, dt); s.snap += (m.snare.pulse * s.punch - s.snap) * ease(12, dt);
   s.breath += (m.swell - s.breath) * ease(0.8, dt); s.wind += (m.build - s.wind) * ease(m.build < s.wind ? 6 : 1.5, dt);
   const dropped = m.drop.hit > 0, song = trackNow.split("\n").slice(0, 3).join("\n");
@@ -922,7 +1084,7 @@ function direct(v, m, s) {
   if (m.beat.on) { s.since++; s.shotBeats++; }
   if (song !== s.song) { if (s.song !== null) s.next = true; s.song = song; s.pick = 0; s.swapped = false; }
   if (m.section !== s.section) { if (s.section && s.since >= 16 && m.section !== "silent" && m.section !== "build") s.next = true; s.section = m.section; s.pick = s.held = 0; }
-  else if (m.beat.on && ++s.held % 8 === 0) s.pick++;
+  else { if (m.beat.on) s.held++; if (m.bar.on && s.held >= 7) { s.held = 0; s.pick++; } } // about every 8 beats, on the 1 of a bar
   if (s.since >= o.stay) s.next = true;
   const names = Object.keys(scenes), before = s.scene;
   s.scene ??= names[Math.floor(m.random(1) * names.length)];
@@ -995,7 +1157,7 @@ function direct(v, m, s) {
 }
 /** 1 when shut, 0 when open. Closes just before the beat, so it lands on it, then lets go. */
 function squeeze(s, at) { // at: beats ago
-  const pos = s.clock + s.bar - at, n = Math.floor(pos), f = pos - n, big = (k) => (((k % 4) + 4) % 4 === 0 ? 1 : 0.4);
+  const pos = s.clock + s.bar - at, n = Math.floor(pos), f = pos - n, rest = mix(0.7, 0.4, s.known), big = (k) => (((k % s.long) + s.long) % s.long === 0 ? mix(0.75, 1, s.known) : rest); // not sure of the 1: every beat alike
   return Math.max(big(n) * Math.exp(-f * 3.2), f > 0.76 ? big(n + 1) * ((f - 0.76) / 0.24) ** 2 : 0);
 }
 // Beams stand upright between one light's backing and the next block of the hall, so they never cut through anything.
@@ -1009,8 +1171,8 @@ const looks = {
 };
 /** Lasers for the loud parts, soft beams for the quiet ones. They swap in the dark. */
 function shine(m, s, dt, dropped) {
-  const b = s.beam, quiet = ["calm", "breakdown", "silent"].includes(m.section), n = Math.floor(m.beat.count / 16);
-  if (n !== b.turn || dropped) { // something else every 16 beats, and on a drop
+  const b = s.beam, quiet = ["calm", "breakdown", "silent"].includes(m.section), n = m.beat.count;
+  if ((m.bar.on && n - b.turn >= 15) || dropped) { // something else after 16 beats, on the 1 of a bar, and on a drop
     b.turn = n; b.rest = !dropped && m.section === "groove" && m.random(n + 500) < 0.3; // a groove goes without now and then
     b.next = another(["fan", "cross", "sweep", "star"], b.next, m.random(n + 600 + (dropped ? 50 : 0)));
   }
@@ -1019,7 +1181,7 @@ function shine(m, s, dt, dropped) {
   if (look !== b.look && (dropped || b.power < 0.03)) { b.look = look; b.power = 0; }
   b.power += ((look === b.look ? wanted : 0) - b.power) * ease(dropped ? 100 : look === b.look ? 2.5 : 6, dt);
 }
-const bigEvery = (s) => (s.punch > 0.85 ? 2 : 4);
+const bigEvery = (s) => (s.punch > 0.85 && s.long % 2 === 0 ? s.long / 2 : s.long);
 /** Like squeeze, but only on big beats: shuts just before, stays shut for a moment, and opens again. */
 function slam(s, at) {
   const pos = s.clock + s.bar - at, n = Math.floor(pos), f = pos - n, every = bigEvery(s), big = (k) => ((k % every) + every) % every === 0;
@@ -1432,11 +1594,11 @@ function debug(v, m, g) {
     ["Drums", [lane("kick"), lane("snare"), lane("hat")]],
     ["Beat", [
       [40, (w) => {
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0, n = m.bar.length; i < n; i++) {
           const lit = i === m.bar.beat ? 0.25 + 0.75 * m.beat.pulse : 0;
           g.fillStyle = v.mix(m.beat.bpm ? lit : lit * 0.4, v.rule, i ? v.ink : v.accent);
-          g.fillRect((i * w) / 4, 0, w / 4 - 4, 32);
-          text(i + 1, (i * w) / 4 + 6, 13, v.paper);
+          g.fillRect((i * w) / n, 0, w / n - 4, 32);
+          text(i + 1, (i * w) / n + 6, 13, v.paper);
         }
       }],
       row("tempo", m.beat.bpm ? `${m.beat.bpm.toFixed(1)} BPM` : "not found yet, walking pace"),
@@ -1514,7 +1676,7 @@ function debugOver(v, m) {
   const bright = `rgb(${s.one.map((x) => Math.round(255 * clamp(0.25 + 0.75 * x ** 0.45)))})`;
   const look = { t: v.t, dt: v.dt, w: v.w, h: v.h - 24, wave: v.wave, track: v.track, bars: (n) => v.bars(n), mix: (...a) => v.mix(...a), ink: "#f4f4f6", muted: "#a9a9b4", rule: "#3d3d47", paper: "#0c0c10", accent: bright, danger: "#ff6b6b", card: "rgba(8,8,12,0.62)" };
   g.save(); debug(look, m, g); g.restore();
-  const line = `${s.scene} for ${s.since} beats, ${s.floor} over ${s.ground}, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers, beams ${s.beam.look} ${Math.round(s.beam.power * 100)}%, ${Math.round((s.fit?.size ?? 1) * 100)}% sharp`;
+  const line = `${s.scene} for ${s.since} beats, ${s.long} to the bar, ${s.floor} over ${s.ground}, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers, beams ${s.beam.look} ${Math.round(s.beam.power * 100)}%, ${Math.round((s.fit?.size ?? 1) * 100)}% sharp`;
   g.font = "11px system-ui, sans-serif";
   const wide = Math.min(v.w - 10, g.measureText(line).width + 14);
   g.fillStyle = look.card; g.fillRect(5, v.h - 23, wide, 18);

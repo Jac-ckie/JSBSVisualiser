@@ -12,7 +12,7 @@ function hear(s, { track = {}, size = 512, ...how } = {}) {
     ear.push(s.left.subarray(i, i + size), s.right.subarray(i, i + size));
     out.events.push(...ear.take());
     const x = ear.read(), beat = Math.floor(x.pos);
-    if (x.bpm && beat !== last) { const t = x.t - ((x.pos % 1) * 60) / x.bpm; out.beats.push(t); if (((beat - x.one) & 3) === 0) out.bars.push(t); }
+    if (x.bpm && beat !== last) { const t = x.t - ((x.pos % 1) * 60) / x.bpm; out.beats.push(t); if ((beat - x.one) % x.metre === 0) out.bars.push(t); }
     last = beat;
     out.states.push(x);
   }
@@ -36,6 +36,32 @@ for (const [name, how, track] of [
     const a = agreement(late(found), late(truth));
     assert.ok(a >= least, `agreement ${a.toFixed(2)} should be ${least}`);
   }
+});
+for (const [metre, name] of [[3, "a waltz"], [5, "five"], [6, "six"], [7, "seven"]]) test(`finds bars of ${metre}: ${name}`, () => {
+  const s = song({ bpm: 132, metre, plan: [["full", Math.ceil(80 / metre)]] }), h = hear(s), from = 16;
+  if (metre !== 6) { // six can be counted in slower beats too, but it has only one 1
+    assert.ok(agreement(late(h.beats, from), late(s.truth.beats, from)) > 0.95);
+    assert.equal(h.ear.metre.length, metre);
+  }
+  assert.ok(agreement(late(h.bars, from), late(s.truth.bars, from)) > 0.9, "the 1");
+});
+test("the length of a bar can be told", () => {
+  const ear = new Listener(44100), s = song({ bpm: 132, plan: [["full", 8]] });
+  ear.metre.fix(3);
+  ear.push(s.left, s.right);
+  assert.equal(ear.read().metre, 3);
+});
+test("a beat that starts out between the beats finds its place", () => {
+  const s = song({ bpm: 124, pattern: "back", plan: [["full", 14]] }), ear = new Listener(44100), at = [];
+  let last = 0, moved = false;
+  for (let i = 0; i < s.left.length; i += 441) {
+    ear.push(s.left.subarray(i, i + 441), s.right.subarray(i, i + 441));
+    if (!moved && ear.time > 8) { ear.tempo.grid.start += ear.tempo.grid.period / 2; ear.tempo.side = 0; moved = true; }
+    const x = ear.read(), beat = Math.floor(x.pos);
+    if (beat !== last && x.t > 16) at.push(x.t - ((x.pos % 1) * 60) / x.bpm);
+    last = beat;
+  }
+  assert.ok(agreement(at, late(s.truth.beats, 16)) > 0.95);
 });
 test("the size of the chunks makes no difference", () => {
   const s = song({ plan: [["full", 5]] }), a = hear(s, { size: 128 }), b = hear(s, { size: 4096 });
@@ -82,11 +108,11 @@ test("the count in a bar only ever goes on or starts over at 1", () => {
   for (const part of [a.left.subarray(0, cut), a.left]) for (let i = 0; i < part.length; i += 441) {
     h.push(part.subarray(i, i + 441));
     const x = h.read(), beat = Math.floor(x.pos);
-    if (beat !== last) counts.push((beat - x.one) & 3);
+    if (beat !== last) counts.push((((beat - x.one) % x.metre) + x.metre) % x.metre);
     last = beat;
   }
   let over = 0;
-  counts.reduce((p, c) => { if (c !== ((p + 1) & 3)) { assert.equal(c, 0); over++; } return c; });
+  counts.reduce((p, c) => { if (c !== (p + 1) % 4) { assert.equal(c, 0); over++; } return c; });
   assert.ok(over >= 1 && over <= 3, `${over} times`);
 });
 test("silence, noise and bad samples are survived", () => {

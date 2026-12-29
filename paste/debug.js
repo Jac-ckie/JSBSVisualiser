@@ -43,11 +43,11 @@ function debug(v, m, g) {
     ["Drums", [lane("kick"), lane("snare"), lane("hat")]],
     ["Beat", [
       [40, (w) => {
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0, n = m.bar.length; i < n; i++) {
           const lit = i === m.bar.beat ? 0.25 + 0.75 * m.beat.pulse : 0;
           g.fillStyle = v.mix(m.beat.bpm ? lit : lit * 0.4, v.rule, i ? v.ink : v.accent);
-          g.fillRect((i * w) / 4, 0, w / 4 - 4, 32);
-          text(i + 1, (i * w) / 4 + 6, 13, v.paper);
+          g.fillRect((i * w) / n, 0, w / n - 4, 32);
+          text(i + 1, (i * w) / n + 6, 13, v.paper);
         }
       }],
       row("tempo", m.beat.bpm ? `${m.beat.bpm.toFixed(1)} BPM` : "not found yet, walking pace"),

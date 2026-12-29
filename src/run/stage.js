@@ -7,7 +7,7 @@ const NONE = new Float32Array(0);
 const HITS = ["kick", "snare", "hat", "drop"];
 export const THEME = { ink: "#111113", accent: "#3c100c", muted: "#71717a", paper: "#ffffff", danger: "#d0242f", rule: "#e7e7ea", color: "#111113", color2: "#3c100c" };
 // The first frames of quiet, before anything was heard.
-const NOTHING = { t: 0, pos: 0, bpm: 0, sure: 0, pace: 90, one: 0, barSure: 0, energy: 0, swell: 0, build: 0, section: "silent", sectionAt: 0, width: 0, balance: 0, chroma: new Float32Array(12), style: { name: "", source: "" } };
+const NOTHING = { t: 0, pos: 0, bpm: 0, sure: 0, pace: 90, one: 0, metre: 4, barSure: 0, energy: 0, swell: 0, build: 0, section: "silent", sectionAt: 0, width: 0, balance: 0, chroma: new Float32Array(12), style: { name: "", source: "" } };
 
 /** Runs one visualiser on one canvas: turns what was heard into v, and calls draw. Works wherever there is a canvas, or none. */
 export class Stage {
@@ -205,10 +205,10 @@ export class Stage {
     const beat = Math.floor(this.pos), on = beat > Math.floor(this.posBefore), phase = this.pos - beat, period = 60 / s.pace;
     if (on) this.beats++;
     if (on) this.beatAt = t;
-    const number = ((beat - s.one) % 4 + 4) % 4, barOn = on && number === 0;
+    const long = s.metre, number = ((beat - s.one) % long + long) % long, barOn = on && number === 0;
     if (barOn) this.barCount++;
     v.beat = { on, phase, count: this.beats, bpm: s.bpm, period, next: (1 - phase) * period, sure: s.sure, pulse: playing ? Math.exp(-phase * period * 6) : 0 };
-    v.bar = { on: barOn, phase: (number + phase) / 4, beat: number, count: this.barCount, sure: s.barSure };
+    v.bar = { on: barOn, phase: (number + phase) / long, beat: number, length: long, count: this.barCount, sure: s.barSure };
     v.song = {
       energy: s.energy, swell: s.swell, build: s.build, section: s.section, since: Math.max(0, s.t - s.sectionAt), drop: say(this.hits.drop),
       ahead: next || { known: false, drop: Infinity, section: "", in: Infinity },

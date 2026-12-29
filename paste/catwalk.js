@@ -73,7 +73,7 @@ function colours(v, m, s) {
 let stage = null;
 function opening() {
   return { layers: [], travel: 0, base: 0, spin: 0, way: 1, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre, 0], twist: 0, wish: 0, lean: 0, leanAt: null, leanBy: 0, stayed: 0, past: [], pick: 0, held: 0,
-    sure: 0, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "", beam: { look: "soft", next: "fan", power: 0, turn: -1, rest: false } };
+    sure: 0, known: 0, long: 4, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "", beam: { look: "soft", next: "fan", power: 0, turn: -1, rest: false } };
 }
 const another = (list, not, chance) => { const rest = list.filter((x) => x !== not); return rest[Math.floor(chance * rest.length)] ?? not; };
 /** How far each layer should be turned from the one in front, in degrees. */
@@ -94,7 +94,8 @@ function direct(v, m, s) {
   s.time += dt;
   if (s.clock === null || Math.abs(heard - s.clock) > 0.75) s.clock = heard;
   else if (v.playing) s.clock += Math.max(0, dt / m.beat.period + (heard - s.clock) * ease(4, dt));
-  s.bar = m.bar.beat - Math.floor(heard);
+  s.bar = m.bar.beat - Math.floor(heard); s.long = m.bar.length;
+  s.known += (smooth((m.bar.sure - 0.35) / 0.4) - s.known) * ease(1.5, dt); // how clear it is which beat is the 1
   s.hit += (m.kick.pulse * s.punch - s.hit) * ease(16, dt); s.snap += (m.snare.pulse * s.punch - s.snap) * ease(12, dt);
   s.breath += (m.swell - s.breath) * ease(0.8, dt); s.wind += (m.build - s.wind) * ease(m.build < s.wind ? 6 : 1.5, dt);
   const dropped = m.drop.hit > 0, song = trackNow.split("\n").slice(0, 3).join("\n");
@@ -107,7 +108,7 @@ function direct(v, m, s) {
   if (m.beat.on) { s.since++; s.shotBeats++; }
   if (song !== s.song) { if (s.song !== null) s.next = true; s.song = song; s.pick = 0; s.swapped = false; }
   if (m.section !== s.section) { if (s.section && s.since >= 16 && m.section !== "silent" && m.section !== "build") s.next = true; s.section = m.section; s.pick = s.held = 0; }
-  else if (m.beat.on && ++s.held % 8 === 0) s.pick++;
+  else { if (m.beat.on) s.held++; if (m.bar.on && s.held >= 7) { s.held = 0; s.pick++; } } // about every 8 beats, on the 1 of a bar
   if (s.since >= o.stay) s.next = true;
   const names = Object.keys(scenes), before = s.scene;
   s.scene ??= names[Math.floor(m.random(1) * names.length)];
@@ -180,7 +181,7 @@ function direct(v, m, s) {
 }
 /** 1 when shut, 0 when open. Closes just before the beat, so it lands on it, then lets go. */
 function squeeze(s, at) { // at: beats ago
-  const pos = s.clock + s.bar - at, n = Math.floor(pos), f = pos - n, big = (k) => (((k % 4) + 4) % 4 === 0 ? 1 : 0.4);
+  const pos = s.clock + s.bar - at, n = Math.floor(pos), f = pos - n, rest = mix(0.7, 0.4, s.known), big = (k) => (((k % s.long) + s.long) % s.long === 0 ? mix(0.75, 1, s.known) : rest); // not sure of the 1: every beat alike
   return Math.max(big(n) * Math.exp(-f * 3.2), f > 0.76 ? big(n + 1) * ((f - 0.76) / 0.24) ** 2 : 0);
 }
 // Beams stand upright between one light's backing and the next block of the hall, so they never cut through anything.
@@ -194,8 +195,8 @@ const looks = {
 };
 /** Lasers for the loud parts, soft beams for the quiet ones. They swap in the dark. */
 function shine(m, s, dt, dropped) {
-  const b = s.beam, quiet = ["calm", "breakdown", "silent"].includes(m.section), n = Math.floor(m.beat.count / 16);
-  if (n !== b.turn || dropped) { // something else every 16 beats, and on a drop
+  const b = s.beam, quiet = ["calm", "breakdown", "silent"].includes(m.section), n = m.beat.count;
+  if ((m.bar.on && n - b.turn >= 15) || dropped) { // something else after 16 beats, on the 1 of a bar, and on a drop
     b.turn = n; b.rest = !dropped && m.section === "groove" && m.random(n + 500) < 0.3; // a groove goes without now and then
     b.next = another(["fan", "cross", "sweep", "star"], b.next, m.random(n + 600 + (dropped ? 50 : 0)));
   }
@@ -204,7 +205,7 @@ function shine(m, s, dt, dropped) {
   if (look !== b.look && (dropped || b.power < 0.03)) { b.look = look; b.power = 0; }
   b.power += ((look === b.look ? wanted : 0) - b.power) * ease(dropped ? 100 : look === b.look ? 2.5 : 6, dt);
 }
-const bigEvery = (s) => (s.punch > 0.85 ? 2 : 4);
+const bigEvery = (s) => (s.punch > 0.85 && s.long % 2 === 0 ? s.long / 2 : s.long);
 /** Like squeeze, but only on big beats: shuts just before, stays shut for a moment, and opens again. */
 function slam(s, at) {
   const pos = s.clock + s.bar - at, n = Math.floor(pos), f = pos - n, every = bigEvery(s), big = (k) => ((k % every) + every) % every === 0;
@@ -584,7 +585,7 @@ function debugOver(v, m) {
   const bright = `rgb(${s.one.map((x) => Math.round(255 * clamp(0.25 + 0.75 * x ** 0.45)))})`;
   const look = { t: v.t, dt: v.dt, w: v.w, h: v.h - 24, wave: v.wave, track: v.track, bars: (n) => v.bars(n), mix: (...a) => v.mix(...a), ink: "#f4f4f6", muted: "#a9a9b4", rule: "#3d3d47", paper: "#0c0c10", accent: bright, danger: "#ff6b6b", card: "rgba(8,8,12,0.62)" };
   g.save(); debug(look, m, g); g.restore();
-  const line = `${s.scene} for ${s.since} beats, ${s.floor} over ${s.ground}, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers, beams ${s.beam.look} ${Math.round(s.beam.power * 100)}%, ${Math.round((s.fit?.size ?? 1) * 100)}% sharp`;
+  const line = `${s.scene} for ${s.since} beats, ${s.long} to the bar, ${s.floor} over ${s.ground}, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers, beams ${s.beam.look} ${Math.round(s.beam.power * 100)}%, ${Math.round((s.fit?.size ?? 1) * 100)}% sharp`;
   g.font = "11px system-ui, sans-serif";
   const wide = Math.min(v.w - 10, g.measureText(line).width + 14);
   g.fillStyle = look.card; g.fillRect(5, v.h - 23, wide, 18);

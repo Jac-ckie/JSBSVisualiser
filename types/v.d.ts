@@ -17,7 +17,7 @@ export interface V {
     count: number; /** 0 until a tempo is found. */ bpm: number; /** Seconds per beat. */ period: number; /** Seconds to the next beat. */ next: number;
     /** 0 while guessing: beats then come at a walking pace, so shows keep moving. */ sure: number; /** 1 on the beat, then falls. */ pulse: number;
   };
-  readonly bar: { on: boolean; phase: number; /** 0 to 3. */ beat: number; count: number; sure: number };
+  readonly bar: { on: boolean; phase: number; /** 0 is the 1. */ beat: number; /** Beats in a bar, 3 to 7. */ length: number; count: number; sure: number };
   readonly song: {
     /** 0 calm, 1 all out, whatever the volume. */ energy: number; /** Breathes with the loudness, for music without drums. */ swell: number;
     /** Rises towards 1 while a drop is being prepared. */ build: number;

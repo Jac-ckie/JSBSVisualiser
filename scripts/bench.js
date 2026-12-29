@@ -13,7 +13,7 @@ function engine({ left, right, rate }, track) {
     ear.push(left.subarray(i, i + 512), right.subarray(i, i + 512));
     events.push(...ear.take());
     const s = ear.read();
-    if (s.bpm && Math.floor(s.pos) !== last) { const t = s.t - ((s.pos % 1) * 60) / s.bpm; beats.push(t); bpms.push(s.bpm); if (((Math.floor(s.pos) - s.one) & 3) === 0) bars.push(t); }
+    if (s.bpm && Math.floor(s.pos) !== last) { const t = s.t - ((s.pos % 1) * 60) / s.bpm; beats.push(t); bpms.push(s.bpm); if ((Math.floor(s.pos) - s.one) % s.metre === 0) bars.push(t); }
     last = Math.floor(s.pos); sure += s.sure; n++;
   }
   return { beats, bars, events, bpms, sure: sure / n, cost: (performance.now() - cost) / (left.length / rate) / 10 };

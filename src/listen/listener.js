@@ -1,6 +1,7 @@
 import { FFT, sizeFor } from "./fft.js";
 import { Tempo } from "./tempo.js";
 import { tuningFor } from "./styles.js";
+import { Metre } from "./metre.js";
 
 export const STEPS = 100; // the music is looked at this often in a second, however often anything is drawn
 const KEEP = 512; // steps remembered, for sound that is heard later than it is measured
@@ -42,6 +43,8 @@ export class Listener {
       return hz < 180 || hz > 2200 ? -1 : ((Math.round(12 * Math.log2(hz / 440)) + 9) % 12 + 12) % 12; // 0 is C
     });
     this.tempo = new Tempo(STEPS);
+    this.metre = new Metre();
+    this.bass = [38, 200].map((hz) => Math.round((hz * this.tones.size) / rate));
     this.step = 0;
     this.history = new Array(KEEP).fill(null);
     this.events = [];
@@ -61,12 +64,8 @@ export class Listener {
     this.maybe = null;
     this.lastHit = { kick: -9, snare: -9, hat: -9 };
     this.chroma = new Float32Array(12);
-    this.chromaSlow = new Float32Array(12);
-    this.chromaBeat = null;
-    this.metre = new Float32Array(4);
-    this.settled = false; this.metred = 0; this.rivalOne = null;
-    this.one = 0; // which of the four beats starts the bar
-    this.beatHits = { kick: 0, snare: 0 };
+    this.metre.clear();
+    this.open();
     this.locked = false;
     this.topAmp = QUIET; this.topLow = QUIET / 10;
     this.amp = 0; this.lowHold = 0; this.highFast = 0; this.highSlow = 0;
@@ -88,7 +87,7 @@ export class Listener {
     else this.retune();
   }
   /** Call after a seek. */
-  jump() { this.tempo.jump(); this.snares = []; this.away = this.rest = 0; }
+  jump() { this.tempo.jump(); this.metre.slip(); this.snares = []; this.away = this.rest = 0; }
   setStyle(style) { this.chosen = style; this.retune(); }
   retune() { this.tune = tuningFor(this.track, this.feel, { style: this.chosen, known: this.known }); }
 
@@ -159,12 +158,12 @@ export class Listener {
     this.follow(amp, power);
     if (notes) for (let i = 0; i < 12; i++) {
       this.chroma[i] += (notes[i] - this.chroma[i]) * ease(60);
-      this.chromaSlow[i] += (notes[i] - this.chromaSlow[i]) * ease(20);
     }
     this.hits();
     if (!this.silent && this.step % (this.tempo.grid ? 40 : 20) === 0) this.tempo.look(...this.expected());
     if (this.silent > 2 && this.tempo.grid) this.tempo.reset();
     this.count();
+    this.gather(amp, power, notes);
     this.sections();
     this.history[this.step % KEEP] = this.state();
   }
@@ -186,7 +185,6 @@ export class Listener {
       this.usual = Math.max(this.usual, low);
       say("kick", low, at);
       this.kicks++;
-      this.beatHits.kick = Math.max(this.beatHits.kick, low);
       this.maybeDrop(at, low);
     }
     // A snare has a body and a rattle. A kick's click has no rattle, a hat has no body, and the body can come a moment later.
@@ -203,7 +201,6 @@ export class Listener {
       say("snare", m.mid, m.at);
       this.snares.push(m.at);
       if (this.snares.length > 12) this.snares.shift();
-      this.beatHits.snare = Math.max(this.beatHits.snare, m.mid);
       this.maybe = null;
     } else if (--m.steps < 0) {
       if (m.hat) say("hat", m.hat, m.at);
@@ -275,38 +272,39 @@ export class Listener {
 
   // Counts beats. The position glides towards what was measured and never goes back, so no beat comes twice.
   count() {
-    const grid = this.tempo.grid, before = Math.floor(this.pos);
+    const grid = this.tempo.grid;
     if (grid) {
       const off = (this.step - 1 - grid.start) / grid.period + (0.01 * STEPS) / grid.period - this.pos;
       const wrong = off - Math.round(off);
-      if (!this.locked) { this.pos += off - Math.floor(off); this.metre.fill(0); this.settled = false; this.metred = 0; this.rivalOne = null; }
+      if (!this.locked) { this.pos += off - Math.floor(off); this.metre.slip(); }
       else this.pos += Math.max(0.2 / grid.period, 1 / grid.period + wrong * ease(4));
     } else if (!this.silent) this.pos += clamp(this.tune.bpm, 60, 100) / 60 / STEPS; // nothing to count: a walking pace
     this.locked = !!grid;
-    if (Math.floor(this.pos) === before || !grid) return;
-    // Chords change, and kicks land, where a bar starts. Snares land on the second and fourth beat.
-    // Judged a beat later, once what falls on it has been heard.
-    const beat = Math.floor(this.pos) - 1, { kick, snare } = this.beatHits;
-    let change = 0;
-    if (this.chromaBeat) for (let i = 0; i < 12; i++) change += Math.max(0, this.chromaSlow[i] - this.chromaBeat[i]);
-    this.chromaBeat = Float32Array.from(this.chromaSlow);
-    for (let i = 0; i < 4; i++) this.metre[i] *= 0.94;
-    this.metre[beat & 3] += change * 1.5 + 0.35 * kick;
-    this.metre[(beat + 1) & 3] += 0.2 * snare;
-    this.metre[(beat + 3) & 3] += 0.2 * snare;
-    this.beatHits = { kick: 0, snare: 0 };
-    // Another beat has to be the better "one" for a while, and then the count starts over when that beat comes:
-    // 1 2 3 4 1 2 | 1 2 3 4, never a jump into the middle of a bar.
-    const top = this.metre.indexOf(Math.max(...this.metre)), now = Math.floor(this.pos) & 3;
-    const better = top !== this.one && this.metre[top] > this.metre[this.one] * (this.settled ? 1.3 : 1.12);
-    if (!better || this.rivalOne?.one !== top) this.rivalOne = better ? { one: top, beats: 0 } : null;
-    else this.rivalOne.beats++;
-    this.metred++;
-    if (this.rivalOne && now === top && this.rivalOne.beats >= (this.settled ? 12 : 2)) {
-      this.one = top;
-      this.rivalOne = null;
+  }
+  // Everything that sounds during a beat, for finding the bars. Starts a little early: hits are rarely exactly on time.
+  open() { this.now = { hits: new Float32Array(16), level: new Float32Array(4), loud: 0, notes: new Float32Array(12), bass: new Float32Array(16), n: 0, tones: 0 }; }
+  gather(amp, power, notes) {
+    this.metre.settle(Math.floor(this.pos));
+    const early = this.pos + 0.12, beat = Math.floor(early), now = this.now, slot = Math.floor((early - beat) * 4);
+    if (beat !== this.gathering) {
+      if (this.locked && now.n > 10) {
+        if (this.tempo.weigh(now.hits)) this.metre.slip();
+        else this.metre.add(this.gathering, now, this.time);
+      }
+      this.gathering = beat;
+      this.open();
+      return this.gather(amp, power, notes);
     }
-    if (this.metred >= 16) this.settled = true;
+    let k = 0;
+    for (const name in this.flux) {
+      now.hits[slot * 4 + k] = Math.max(now.hits[slot * 4 + k], this.flux[name].now);
+      now.level[k++] += power[name];
+    }
+    now.loud += amp; now.n++;
+    if (!notes) return;
+    for (let i = 0; i < 12; i++) now.notes[i] += notes[i];
+    for (let i = this.bass[0]; i < this.bass[1] && i < this.bass[0] + 16; i++) now.bass[i - this.bass[0]] += this.toneMags[i];
+    now.tones++;
   }
 
   sections() {
@@ -331,10 +329,9 @@ export class Listener {
   }
 
   state() {
-    const m = this.metre, sum = m[0] + m[1] + m[2] + m[3];
     return {
       t: this.time, pos: this.pos, bpm: this.bpm, sure: this.tempo.grid ? this.tempo.sure : 0, pace: this.bpm || clamp(this.tune.bpm, 60, 100),
-      one: this.one, barSure: sum ? clamp((m[this.one] / sum - 0.25) * 4) : 0,
+      one: this.metre.one, metre: this.metre.length, barSure: this.metre.sure,
       energy: this.energy, swell: this.swell, build: this.build, section: this.section, sectionAt: this.sectionAt,
       width: this.width, balance: this.balance, chroma: Float32Array.from(this.chroma), style: this.tune,
     };

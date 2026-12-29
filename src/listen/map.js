@@ -37,7 +37,7 @@ async function listen(left, right, rate, { track, style, known = 0 }, signal, pa
     if (ear.locked && wasLocked && beat !== last) {
       const t = round(ear.time - ((ear.pos - beat) * 60) / ear.bpm);
       out.beats.push(t);
-      if (((beat - ear.one) & 3) === 0) out.bars.push(t);
+      if ((beat - ear.metre.one) % ear.metre.length === 0) out.bars.push(t);
       out.tempos.push(ear.bpm);
     }
     last = beat;
