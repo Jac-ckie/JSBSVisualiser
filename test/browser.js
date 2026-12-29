@@ -46,6 +46,8 @@ await page.evaluate(async () => {
 });
 const run = (code, ms = 700, values, early = false) => page.evaluate((a) => window.run(...a), [code, ms, values, early]);
 const say = (code, ms) => run(code, ms, undefined, true); // for code that answers with an error
+// Without a graphics card the first frame can take seconds, so a picture waits for the third.
+const drawn = () => page.waitForFunction(() => took.length >= 3, null, { timeout: 10000 });
 const shot = async (name) => { const b = await page.locator("#box").screenshot(shots ? { path: `${shots}/${name}.png` } : {}); return page.evaluate(async (url) => { const i = await createImageBitmap(await (await fetch(url)).blob()), g = new OffscreenCanvas(i.width, i.height).getContext("2d"); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, i.width, i.height).data; const seen = new Set(); for (let k = 0; k < d.length; k += 4) seen.add((d[k] << 16) | (d[k + 1] << 8) | d[k + 2]); return seen.size; }, "data:image/png;base64," + b.toString("base64")); };
 let now = "";
 const check = async (name, f) => {
@@ -57,15 +59,18 @@ const examples = JSON.parse(read("fixture-examples.json"));
 const catwalk = readFileSync(new URL("../dist/catwalk.js", import.meta.url), "utf8");
 for (const beams of ["lasers", "soft"]) await check(`catwalk with beams: ${beams}`, async () => {
   assert.deepEqual(await run(catwalk.replace('BEAMS = "auto"', `BEAMS = "${beams}"`), 1500), []);
+  await drawn();
   assert.ok((await shot(`catwalk-${beams}`)) > 200);
 });
 for (const camera of ["outleft", "above", "below"]) await check(`catwalk from outside: ${camera}`, async () => {
   assert.deepEqual(await run(catwalk.replace('CAMERA = "auto"', `CAMERA = "${camera}"`), 1500), []);
+  await drawn();
   assert.ok((await shot(`catwalk-${camera}`)) > 200);
 });
 for (const scene of ["square", "chevron", "bracket"]) await check(`catwalk: ${scene}`, async () => {
   for (const debug of ["false", "true"]) {
     assert.deepEqual(await run(catwalk.replace('SCENE = "auto"', `SCENE = "${scene}"`).replace("DEBUG = false", "DEBUG = " + debug), 1500), []);
+    await drawn();
     assert.ok((await shot(`catwalk-${scene}${debug === "true" ? "-debug" : ""}`)) > 200);
   }
 });
