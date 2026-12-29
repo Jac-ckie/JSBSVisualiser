@@ -373,7 +373,7 @@ function place(v, m, s, layer, i, dt, dropped) {
   if (scene.shape === 4) { layer.size = Math.max(least, Math.min(layer.size, 1.68)); layer.tip = Math.sqrt(3) * layer.size; }
   if (scene.shape === 5) { layer.size = Math.min(layer.size, 3.3); layer.tip = 0.06 + 0.3 * (1 - Math.min(1, shut)); } // half a gap, as an angle
   if (scene.shape === 6) { layer.size = Math.min(layer.size, 2.5); layer.tip = Math.max(2.75, layer.size + 0.8); layer.angle += 0.5 * Math.min(1, shut); }
-  if (scene.shape === 7) { layer.size = Math.min(layer.size, 3.3); layer.tip = Math.PI - (ARC * TAU) / 720; layer.angle += TAU / 2; } // half of what's missing
+  if (scene.shape === 7) { layer.size = Math.min(layer.size, 3.3); layer.tip = Math.PI - (Math.min(345, ARC + ARCGROW * Math.min(1, shut)) * TAU) / 720; layer.angle += TAU / 2; } // half of what's missing
   if (scene.shape === 8) { layer.size = Math.min(layer.size, 3); layer.tip = 1.6; } // half its length
   layer.there = STAGE === "still" ? 1 : clamp((LAYERS - i - 1 + s.travel) / 0.6);
   layer.light = layer.grow * (0.42 + 0.3 * s.energy + 1.1 * kick + 0.5 * beat * s.sure + 0.8 * s.burst) * (v.playing ? 1 : 0.5) * (STAGE === "still" ? clamp((near - 0.4) / 0.9) : clamp((near - 0.8) / 2)) * clamp((LAYERS + 0.4 - i - 1 + s.travel) / 2);
