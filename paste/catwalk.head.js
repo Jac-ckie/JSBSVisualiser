@@ -9,9 +9,11 @@ const GROUND = "auto"; // Below it: auto = Change with the music, haze = Haze, s
 const CAMERA = "auto"; // Camera: auto = Change with the music, centre = Centre, low = Low, high = High, left = Tilted left, right = Tilted right, side = Near the edge, inside = Only inside: changing, outside = Only outside: changing, outleft = Outside: left, outright = Outside: right, above = Outside: above, below = Outside: below
 const PACE = 50; // How often it changes, 0 to 100 | 0 is rarely, 100 is all the time. A drop always may.
 // --- Movement ---
-const SPIN = 50; // Spin, 0 to 100 | 0 stands still, 100 is twice as fast as normal.
+const SPIN = 50; // Spin, 0 to 100 | 0 stands still, 100 is twice as fast. The music varies it from there.
 const CLOSE = 65; // Close in on the beat, 0 to 100 | 0 stays open, 100 closes as far as the catwalk allows.
-const TRAVEL = 50; // Forward speed, 0 to 100 | 0 stands still, 100 is twice as fast as normal.
+const TRAVEL = 50; // Forward speed, 0 to 100 | 0 stands still, 100 is twice as fast. The music varies it from there.
+const VARY = 50; // Speed changes with the music, 0 to 100 | How much the style, the sound and the part of the song change the speeds. 0 is always the same.
+const WAY = "auto"; // Spin direction: auto = Change with the music, left = Always anticlockwise, right = Always clockwise
 const TWIST = "auto"; // Turn between layers: auto = Follow the music, line = In line, spiral = Spiral, quarter = Quarter turns, opposite = Opposite, own = Choose
 const TWISTBY = 30; // How far, 0 to 180, if TWIST is own | In degrees: 0 is in line, 180 is opposite.
 const WAVES = 30; // Waviness, 0 to 100 | How much the water ripples, the camera sways and beats run down the row. 0 is still.

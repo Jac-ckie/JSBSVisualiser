@@ -10,7 +10,7 @@ const smooth = (x) => { const k = clamp(x); return k * k * (3 - 2 * k); };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 // The settings, from what the sliders say to what the show needs.
-const set = () => ({ spin: SPIN / 50, close: CLOSE / 65, travel: TRAVEL / 50, flex: FLEX * 0.45, thick: 0.4 + THICK * 0.024, glow: GLOW / 50, mirror: MIRROR / 100, haze: HAZE / 100, flash: FLASH / 100, waves: WAVES / 100, beams: BEAMPOWER / 50, stay: Math.round((128 * 0.0625 ** (PACE / 100)) / 4) * 4 });
+const set = () => ({ spin: SPIN / 50, close: CLOSE / 65, travel: TRAVEL / 50, flex: FLEX * 0.45, thick: 0.4 + THICK * 0.024, glow: GLOW / 50, mirror: MIRROR / 100, haze: HAZE / 100, flash: FLASH / 100, waves: WAVES / 100, beams: BEAMPOWER / 50, vary: VARY / 50, stay: Math.round((128 * 0.0625 ** (PACE / 100)) / 4) * 4 });
 const floors = ["mirror", "water", "glass", "solid"], grounds = ["haze", "sea", "empty"];
 // A scene is a shape (its number in the shader), its size open and closed, after how many degrees it looks the same
 // again, how far a beat turns it, and how far apart the layers can be turned in each part of a song.
@@ -73,7 +73,7 @@ function colours(v, m, s) {
 // ---- The show: the director ----
 let stage = null;
 function opening() {
-  return { layers: [], travel: 0, base: 0, spin: 0, way: 1, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre, 0], twist: 0, wish: 0, lean: 0, leanAt: null, leanBy: 0, stayed: 0, past: [], pick: 0, held: 0,
+  return { layers: [], travel: 0, base: 0, spin: 0, way: 1, whirl: 0, rush: 1, busy: 2, gear: null, gearAt: 0, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre, 0], twist: 0, wish: 0, lean: 0, leanAt: null, leanBy: 0, stayed: 0, past: [], pick: 0, held: 0,
     sure: 0, known: 0, long: 4, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "", beam: { look: "soft", next: "rails", power: 0, turn: -1, rest: false, line: [0, 0.1, 1, 0], ring: 0, dash: 0 } };
 }
 const another = (list, not, chance) => { const rest = list.filter((x) => x !== not); return rest[Math.floor(chance * rest.length)] ?? not; };
@@ -86,6 +86,41 @@ function twistFor(m, s, scene) {
   if (s.wind > 0.15) return mix(scene.build[0], scene.build[1] * 0.9, s.wind); // winds up
   if (m.section === "groove") return of(scene.groove) + drift;
   return of(scene.calm) + (s.breath - 0.4) * scene.drift * 0.8;
+}
+// Ways to move, for each part of a song: how fast it spins and glides forward, and which way round: the same way on,
+// the other way, or swaying: the other way with every bar.
+const gears = {
+  silent: [{ spin: 0.4, go: 0.5 }],
+  calm: [{ spin: 0.7, go: 0.8 }, { spin: 0.45, go: 1.1, way: "other" }, { spin: 0.9, go: 0.6, way: "sway" }],
+  breakdown: [{ spin: 0.5, go: 0.6, way: "other" }, { spin: 0.3, go: 0.9 }, { spin: 0.8, go: 0.45, way: "sway" }],
+  groove: [{ spin: 1, go: 1 }, { spin: 1.6, go: 0.7, way: "other" }, { spin: 0.55, go: 1.6 }, { spin: 1.3, go: 1, way: "sway" }, { spin: 1.4, go: 1.4, way: "other" }],
+  build: [{ spin: 0.8, go: 0.8, windSpin: 1.6, windGo: 1.5 }, { spin: 0.8, go: 0.9, windSpin: 1.8, windGo: -0.75 }], // speeds up, or holds its breath
+  drop: [{ spin: 1.7, go: 1.7, way: "other" }, { spin: 1.3, go: 2, way: "other" }, { spin: 2, go: 1.2, way: "other" }],
+};
+/** How fast it all moves, and which way it spins: by the style, by how busy it sounds, and by the part of the song. */
+function pace(v, m, s, dt, dropped) {
+  const vary = s.set.vary, n = m.beat.count, list = gears[m.section] ?? gears.groove;
+  // Drum hits per beat, over the last few bars.
+  s.busy += (m.kick.hit > 0) + (m.snare.hit > 0) + 0.5 * (m.hat.hit > 0);
+  s.busy *= Math.exp(-dt / (m.beat.period * 8));
+  const busy = clamp(s.busy / 8 / 1.8, 0.4, 1.8);
+  // A new way to move comes with a new part of the song, or after a while. It waits for the 1, a drop doesn't.
+  const other = s.gear && m.section !== s.gearFor;
+  if (!s.gear || dropped || (m.bar.on && (other || n - s.gearAt >= (s.punch > 0.8 ? 7 : 15)))) {
+    s.gear = s.gear || dropped || other ? list[Math.floor(m.random(n + 700) * list.length)] : list[0];
+    if (!other && !dropped && s.gear === s.gearWas) s.gear = another(list, s.gear, m.random(n + 750));
+    s.gearWas = s.gear; s.gearFor = m.section; s.gearAt = n;
+    if (dropped || (vary > 0 && s.gear.way === "other")) s.way = -s.way;
+  } else if (vary > 0 && s.gear.way === "sway" && m.bar.on) s.way = -s.way;
+  if (WAY !== "auto") s.way = WAY === "left" ? 1 : -1;
+  const { sweep, turn, flow } = m.style, g = s.gear, wind = m.section === "build" ? s.wind : 0;
+  const spin = (sweep ** 0.6 / turn ** 0.3) * busy ** 0.3 * g.spin * (1 + (g.windSpin ?? 0) * wind);
+  const go = sweep ** 0.6 * busy ** 0.35 * g.go * (1 + (g.windGo ?? 0) * wind);
+  // The setting stretches or shrinks the differences. At 0 there are none.
+  const much = (x, most) => clamp(Math.max(x, 0.05) ** vary, 0.12, most);
+  s.whirl += (s.way * much(spin, 2.6) - s.whirl) * ease(dropped ? 100 : 5, dt); // slows down, stops and turns round
+  s.rush += (much(go, 2.4) - s.rush) * ease(dropped ? 100 : 2, dt);
+  s.glide = clamp(flow * vary); // gentle music glides instead of moving in notches
 }
 function direct(v, m, s) {
   // Frames come at slightly uneven moments and the listener moves in steps of 1/100 s. Followed to the letter, that
@@ -129,7 +164,7 @@ function direct(v, m, s) {
   s.sea += ((s.ground === "sea" ? 1 : 0) - s.sea) * ease(dropped ? 100 : 1.2, dt);
 
   const scene = scenes[s.scene];
-  if (dropped) { s.burst = 1; s.flash = m.drop.hit; s.way = -s.way; if (SWAP) s.swapped = !s.swapped; }
+  if (dropped) { s.burst = 1; s.flash = m.drop.hit; if (SWAP) s.swapped = !s.swapped; }
   s.burst *= Math.exp(-dt * 2.2); s.flash *= Math.exp(-dt * 6);
 
   // Which camera: a cut when it's lively, a slow move when it's calm.
@@ -144,21 +179,22 @@ function direct(v, m, s) {
   if (s.shot !== was && (outside[was] || outside[s.shot])) cut = true; // never fly through the lights
   s.cam = blend(s.cam, views[s.shot].concat(0).slice(0, 6), cut ? 1 : ease(1.1, dt));
 
+  pace(v, m, s, dt, dropped);
   // Spin: a notch on every beat and a glide in between, or only the glide while the beat isn't clear.
   const pos = s.clock, whole = Math.floor(pos), part = pos - whole;
-  const step = clamp(pos - s.pos, 0, 1), notch = whole + mix(part, smooth(part / 0.55), 0.75);
+  const step = clamp(pos - s.pos, 0, 1), notch = whole + mix(part, smooth(part / 0.55), 0.75 * (1 - s.glide));
   const turned = pos >= s.pos && s.notch !== undefined ? clamp(notch - s.notch, 0, 1.5) : 0;
   s.pos = pos; s.notch = notch;
-  s.spin += (s.way * o.spin * scene.notch * mix(step * 0.5, turned, s.sure) * (0.35 + 0.65 * s.punch) * TAU) / 360;
+  s.spin += (s.whirl * o.spin * scene.notch * mix(step * 0.5, turned, s.sure) * (0.35 + 0.65 * s.punch) * TAU) / 360;
 
   // The row glides towards you. Layers that have passed come back at the far end.
-  s.travel += (o.travel * dt * (0.12 + 0.75 * s.energy) * (1 + 0.8 * s.burst)) / (m.beat.period * 4);
+  s.travel += (o.travel * s.rush * dt * (0.12 + 0.75 * s.energy) * (1 + 0.8 * s.burst)) / (m.beat.period * 4);
   s.wish = twistFor(m, s, scene);
   if (scene.turns && o.spin > 0) {
     if (m.beat.on && (m.bar.beat + 1) % bigEvery(s) === 0) { // a big beat is next: stay, turn before it, or turn with it
       const n = m.beat.count, chance = m.random(n + 200);
-      if (chance < 0.45 && s.stayed < 2) s.stayed++;
-      else { s.stayed = 0; s.leanBy = scene.turns[Math.floor(m.random(n + 300) * scene.turns.length)]; s.leanAt = s.clock + (chance < 0.75 ? 0 : 0.7); }
+      if (chance < clamp(0.45 / Math.abs(s.whirl), 0.25, 0.7) && s.stayed < 2) s.stayed++; // turns more often when things spin fast
+      else { s.stayed = 0; s.leanBy = scene.turns[Math.floor(m.random(n + 300) * scene.turns.length)]; if (WAY !== "auto") s.leanBy = Math.abs(s.leanBy) * s.way; s.leanAt = s.clock + (chance < 0.75 ? 0 : 0.7); }
     }
     if (s.leanAt !== null && s.clock >= s.leanAt) { s.lean += s.leanBy; s.leanAt = null; }
     if (dropped) s.lean += 45 * s.way;
@@ -330,30 +366,32 @@ float beside(float d, vec2 q, vec2 dir, float along, int i) {
   float lean = dot(dir, g / max(length(g), 1e-6)), s = -d * lean / (along * along + lean * lean);
   return min(d, length(vec2(outline(q + dir * s, layer[i].w, form[i]), along * s))); // measured where the ray comes closest
 }
-// The two light tracks, as far as a ray passes them between t0 and t1. Every line runs straight along the row, so how
-// close a ray gets to it can be seen from the front.
-vec3 tracks(vec3 from, vec3 ray, float t0, float t1, float pixel) {
-  vec3 sum = vec3(0.0);
-  if (beam.w < 0.002) return sum;
-  for (float side = -1.0; side < 2.0; side += 2.0) {
-    vec2 mid = vec2(side * ${TRACK[0].toFixed(2)}, ${TRACK[1].toFixed(2)});
-    float flat_ = max(dot(ray.xy, ray.xy), 1e-7), t = max(dot(mid - from.xy, ray.xy) / flat_, 0.05);
-    if (t < t0 || t >= t1) continue;
-    float z = from.z + ray.z * t, fade = exp(-t * 0.03) * (1.0 - smoothstep(24.0, 48.0, z)), run = 0.0, light = 0.0;
-    if (fade < 0.002 || length(from.xy + ray.xy * t - mid) > 2.0) continue;
-    for (int i = 0; i < 6; i++) { float d = (z - kicks[i].x * 35.0) / 2.6; run += kicks[i].y * exp(-d * d); } // kicks run along
-    float piece = mix(1.0, smoothstep(-0.12, 0.12, sin((z + travel) * 1.42800) + 0.2), dash);
-    for (float k = 0.0; k < beam.z; k++) {
-      float a = beam.x + ring * k * 6.28318 / beam.z;
-      vec2 c = vec2(cos(a), sin(a)) * beam.y * mix(k - 0.5 * (beam.z - 1.0), 1.0, ring); c.x *= side;
-      float near = max(dot(mid + c - from.xy, ray.xy) / flat_, 0.05), d = length(from.xy + ray.xy * near - mid - c);
-      if (softly > 0.5) light += 0.24 * exp(-d * d * 22.0) + 0.3 * exp(-d * d * 220.0);
-      else { float soft = t * pixel, w = max(0.014, soft * 0.6); light += smoothstep(w + soft, w - soft, d) * 0.014 / w * 1.5 + 0.09 * exp(-d * 11.0); }
-    }
-    vec3 tint = side < 0.0 ? one : two;
-    sum += (tint * 1.7 + 0.12) * light * piece * (0.6 + 1.3 * run) * fade * (0.75 + 0.5 * noise(vec2(z * 0.5 - time * 0.6, side)));
+// Where a ray passes one of the two light tracks, and what it sees there. Every line runs straight along the row, so
+// how close a ray gets to it can be seen from the front.
+vec4 track(vec3 from, vec3 ray, float side, float pixel) {
+  vec2 mid = vec2(side * ${TRACK[0].toFixed(2)}, ${TRACK[1].toFixed(2)});
+  float flat_ = max(dot(ray.xy, ray.xy), 1e-7), t = max(dot(mid - from.xy, ray.xy) / flat_, 0.05);
+  float z = from.z + ray.z * t, fade = exp(-t * 0.03) * (1.0 - smoothstep(24.0, 48.0, z)), run = 0.0, light = 0.0;
+  if (fade < 0.002 || length(from.xy + ray.xy * t - mid) > 2.0) return vec4(0.0, 0.0, 0.0, 1e9);
+  for (int i = 0; i < 6; i++) { float d = (z - kicks[i].x * 35.0) / 2.6; run += kicks[i].y * exp(-d * d); } // kicks run along
+  float piece = mix(1.0, smoothstep(-0.12, 0.12, sin((z + travel) * 1.42800) + 0.2), dash);
+  for (float k = 0.0; k < beam.z; k++) {
+    float a = beam.x + ring * k * 6.28318 / beam.z;
+    vec2 c = vec2(cos(a), sin(a)) * beam.y * mix(k - 0.5 * (beam.z - 1.0), 1.0, ring); c.x *= side;
+    float near = max(dot(mid + c - from.xy, ray.xy) / flat_, 0.05), d = length(from.xy + ray.xy * near - mid - c);
+    if (softly > 0.5) light += 0.24 * exp(-d * d * 22.0) + 0.3 * exp(-d * d * 220.0);
+    else { float soft = t * pixel, w = max(0.014, soft * 0.6); light += smoothstep(w + soft, w - soft, d) * 0.014 / w * 1.5 + 0.09 * exp(-d * 11.0); }
   }
-  return sum * beam.w;
+  vec3 tint = side < 0.0 ? one : two;
+  return vec4((tint * 1.7 + 0.12) * light * piece * (0.6 + 1.3 * run) * fade * (0.75 + 0.5 * noise(vec2(z * 0.5 - time * 0.6, side))) * beam.w, t);
+}
+// Both tracks, straight on and in a mirror: colours, and how far away. Worked out once, because every copy of that
+// makes the shader slower to start.
+mat4x3 passed; vec4 passedAt; float done = 0.0;
+vec3 upTo(float t) { // what lies between the last place asked for and t
+  vec3 sum = passed * (step(vec4(done), passedAt) * (1.0 - step(vec4(max(t, done)), passedAt)));
+  done = max(t, done);
+  return sum;
 }
 void main() {
   vec2 at = (2.0 * gl_FragCoord.xy - size) / size.y;
@@ -414,14 +452,21 @@ void main() {
     lost = smoothstep(20.0, 42.0, z); above *= 1.0 - lost;
     if (abs(x) > WIDE) roof = -roof; // only its glow, it hides nothing
   }
-  bool past = false, sunk = false, met = false; float done = 0.0; // how far the light tracks have been added
+  bool past = false, sunk = false, met = false;
+  for (int i = 0; i < 4; i++) {
+    bool back = i > 1;
+    passed[i] = vec3(0.0); passedAt[i] = 1e9;
+    if (beam.w < 0.002 || (back && !on && !low)) continue;
+    vec4 a = track(back ? from2 : eye, back ? to2 : ray, i % 2 == 0 ? -1.0 : 1.0, pixel);
+    if (back ? a.w >= turnAt : a.w < turnAt || glass) { passed[i] = a.rgb * (back && glass ? 0.35 * shine : 1.0); passedAt[i] = back && glass ? deck : a.w; }
+  }
   // From near to far: each light, the blocks that carry it, and the hall behind it.
   for (int i = 0; i < N && left > 0.02; i++) {
     float t = (layer[i].x - eye.z) / ray.z;
     if (ray.z < 0.02) break;
-    if (!past && t > deck) { past = true; all += tracks(eye, ray, done, deck, pixel) * left; done = deck; if (glass) all += tracks(from2, to2, deck, 1e9, pixel) * left * 0.35 * shine; all += floor_ * left; if (on) left *= mix(body ? 0.0 : glass ? 0.75 : solid_ ? 0.3 * shine : shine, 1.0, gone); }
-    if (low && !sunk && t > turnAt) { sunk = true; all += tracks(eye, ray, done, turnAt, pixel) * left; done = turnAt; all += both * 0.006 * left; left *= under; }
-    if (sunk && !met && t > abs(roof)) { met = true; if (roof > done) { all += tracks(from2, to2, done, roof, pixel) * left; done = roof; } all += above * left; if (roof > 0.0) left *= lost; }
+    if (!past && t > deck) { past = true; all += upTo(deck) * left; all += floor_ * left; if (on) left *= mix(body ? 0.0 : glass ? 0.75 : solid_ ? 0.3 * shine : shine, 1.0, gone); }
+    if (low && !sunk && t > turnAt) { sunk = true; all += upTo(turnAt) * left; all += both * 0.006 * left; left *= under; }
+    if (sunk && !met && t > abs(roof)) { met = true; if (roof > 0.0) all += upTo(roof) * left; all += above * left; if (roof > 0.0) left *= lost; }
     bool seen = on ? past && !glass : sunk; // in a mirror everything is upside down
     vec3 from = seen ? from2 : eye, to = seen ? to2 : ray;
     float soft = t * pixel, end = on && !past ? deck : low && !sunk ? turnAt : 1e9; // what's under a floor is hidden, or seen in the next round
@@ -448,7 +493,7 @@ void main() {
       if (t1 < 0.05) continue;
       vec2 m = k == 0 ? back : meet(from, to, t0, t1, c, i, true);
       if (m.x < 0.0 || m.x > end) continue;
-      if (m.x > done) { all += tracks(from, to, done, m.x, pixel) * left; done = m.x; } // what's in front of it
+      all += upTo(m.x) * left; // what's in front of it
       vec3 p = from + to * m.x;
       vec2 q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
       float d = outline(q, layer[i].w, form[i]), deep = p.z - layer[i].x, fine = m.x * pixel, lit;
@@ -461,8 +506,7 @@ void main() {
       if (k == 0) mist *= 1.0 - 0.85 * solid;
     }
   }
-  bool over_ = on && !glass ? past : sunk; // the rest of the tracks, straight on or in a mirror
-  if (left > 0.02) all += tracks(over_ ? from2 : eye, over_ ? to2 : ray, done, over_ || !(on || low) || past ? 1e9 : turnAt, pixel) * left;
+  all += upTo((on && !past) || (low && !sunk) ? turnAt : 1e8) * left; // the rest of the tracks
   if (!past) all += floor_ * left;
   // Sky and void, behind everything. The haze lies in two sheets far below.
   if (low && !sunk) { all += both * 0.006 * left; left *= under; }
@@ -594,7 +638,7 @@ function debugOver(v, m) {
   const bright = `rgb(${s.one.map((x) => Math.round(255 * clamp(0.25 + 0.75 * x ** 0.45)))})`;
   const look = { t: v.t, dt: v.dt, w: v.w, h: v.h - 24, wave: v.wave, track: v.track, bars: (n) => v.bars(n), mix: (...a) => v.mix(...a), ink: "#f4f4f6", muted: "#a9a9b4", rule: "#3d3d47", paper: "#0c0c10", accent: bright, danger: "#ff6b6b", card: "rgba(8,8,12,0.62)" };
   g.save(); debug(look, m, g); g.restore();
-  const line = `${s.scene} for ${s.since} beats, ${s.long} to the bar, ${s.floor} over ${s.ground}, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers, tracks ${s.beam.look} ${Math.round(s.beam.power * 100)}%, ${Math.round((s.fit?.size ?? 1) * 100)}% sharp`;
+  const line = `${s.scene} for ${s.since} beats, ${s.long} to the bar, ${s.floor} over ${s.ground}, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers, spin ${Math.abs(s.whirl).toFixed(1)}× ${s.whirl > 0 ? "anticlockwise" : "clockwise"}, forward ${s.rush.toFixed(1)}×, tracks ${s.beam.look} ${Math.round(s.beam.power * 100)}%, ${Math.round((s.fit?.size ?? 1) * 100)}% sharp`;
   g.font = "11px system-ui, sans-serif";
   const wide = Math.min(v.w - 10, g.measureText(line).width + 14);
   g.fillStyle = look.card; g.fillRect(5, v.h - 23, wide, 18);

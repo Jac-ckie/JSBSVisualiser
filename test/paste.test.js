@@ -61,7 +61,7 @@ function perform(options = {}, fps = 30) {
     const v = { t, dt: 1 / fps, rate: 44100, playing: true, raw: { mono: raw }, track: { title: "A", position: t } }, m = show.hear(v);
     show.direct(v, m, show.stage);
     const S = show.stage;
-    frames.push({ t, shot: S.shot, cam: [...S.cam], look: S.beam.look, power: S.beam.power, line: [...S.beam.line], reach: S.layers.map((l) => (l.kind === "square" ? l.size + 0.36 : l.kind === "bracket" ? Math.hypot(l.size + l.gap + 0.36, l.size + 0.36) / Math.SQRT2 : (l.size + 0.36 / Math.sin(l.half)) / Math.SQRT2) * Math.SQRT2), gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, gap: S.layers[2].gap, lean: (S.layers[2].lean * Math.PI) / 180, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
+    frames.push({ t, shot: S.shot, cam: [...S.cam], look: S.beam.look, power: S.beam.power, line: [...S.beam.line], reach: S.layers.map((l) => (l.kind === "square" ? l.size + 0.36 : l.kind === "bracket" ? Math.hypot(l.size + l.gap + 0.36, l.size + 0.36) / Math.SQRT2 : (l.size + 0.36 / Math.sin(l.half)) / Math.SQRT2) * Math.SQRT2), gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, whirl: S.whirl, rush: S.rush, busy: S.busy / 8, gone: S.id + S.travel, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, gap: S.layers[2].gap, lean: (S.layers[2].lean * Math.PI) / 180, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
   }
   return frames;
 }
@@ -122,6 +122,22 @@ test("the camera goes outside now and then, or as told, and never flies through 
   const only = perform({ CAMERA: "outside" }, 20).slice(1);
   assert.ok(only.every(out) && new Set(only.map((x) => x.shot)).size > 1);
   assert.ok(perform({ CAMERA: "above" }, 20).every((x) => x.shot === "above" && x.cam[1] > 5));
+});
+test("spin and forward speed follow the part of the song and turn round, but only as told", () => {
+  const f = perform({ SCENE: "square" }), drop = f.find((x) => x.drop), mean = (a, k) => a.reduce((n, x) => n + Math.abs(x[k]), 0) / a.length;
+  const calm = f.filter((x) => x.section === "breakdown").slice(-30), loud = f.filter((x) => x.t > drop.t && x.section === "drop");
+  assert.ok(mean(loud, "whirl") > 1.5 * mean(calm, "whirl") && mean(loud, "rush") > 1.5 * mean(calm, "rush"));
+  assert.ok(f.some((x) => x.whirl > 0.2) && f.some((x) => x.whirl < -0.2), "never turns round");
+  assert.ok(Math.sign(f[f.indexOf(drop) - 1].whirl) !== Math.sign(drop.whirl), "a drop turns it round");
+  f.forEach((x, i) => i && assert.ok(x.gone >= f[i - 1].gone && x.gone - f[i - 1].gone < 0.12, "forward only, and never a jump"));
+  assert.ok(perform({ WAY: "left" }, 20).slice(20).every((x) => x.whirl > 0) && perform({ WAY: "right" }, 20).slice(20).every((x) => x.whirl < 0));
+  assert.ok(perform({ VARY: 0 }, 20).slice(40).every((x) => Math.abs(x.rush - 1) < 0.05 && Math.abs(x.whirl) < 1.01));
+  assert.ok(perform({ SPIN: 0, TRAVEL: 0 }, 20).every((x, i, a) => x.spin === 0 && x.gone === a[0].gone));
+});
+test("every style has its own pace", () => {
+  const speed = (GENRE) => { const f = perform({ GENRE, WAY: "left", SCENE: "square" }, 20).filter((x) => x.t > 6); return ["whirl", "rush"].map((k) => f.reduce((n, x) => n + x[k], 0) / f.length); };
+  const [ambient, hiphop, trance] = ["ambient", "hiphop", "trance"].map(speed);
+  for (const k of [0, 1]) assert.ok(ambient[k] < 0.7 * hiphop[k] && hiphop[k] < 0.8 * trance[k], [ambient[k], hiphop[k], trance[k]].join());
 });
 test("light tracks: lasers when it's loud, a soft glow when it's calm, and none when they're off", () => {
   const f = perform(), drop = f.find((x) => x.drop), loud = f.filter((x) => x.t > drop.t && x.section === "drop"), calm = f.filter((x) => x.section === "breakdown").slice(-20);
