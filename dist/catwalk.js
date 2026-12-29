@@ -3,10 +3,11 @@
 // turned from the next.
 
 // --- Show (open) ---
-const SCENE = "auto"; // Shapes: auto = Change with the music, square = Squares, chevron = Chevrons, bracket = Brackets
+const SCENE = "auto"; // Shapes: auto = Change with the music, square = Squares, chevron = Chevrons, bracket = Brackets, star = Stars, triangle = Triangles, ring = Broken rings, iris = Aperture
 const CAMERA = "auto"; // Camera: auto = Change with the music, inside = Inside: changing, outside = Outside: changing, centre = Inside: centre, low = Inside: low, high = Inside: high, left = Inside: tilted left, right = Inside: tilted right, side = Inside: near the edge, outleft = Outside: left, outright = Outside: right, above = Outside: above, below = Outside: below
 const FLOOR = "auto"; // Catwalk floor: auto = Change with the music, mirror = Mirror, water = Water, glass = Glass, solid = Solid
 const GROUND = "auto"; // Below the catwalk: auto = Change with the music, haze = Haze, sea = Water, empty = Nothing
+const STAGE = "still"; // Stage: still = Stands still while the camera moves, moving = Glides towards you
 const PACE = 50; // How often it all changes, 0 to 100 | 0 is rarely, 100 is all the time. Whatever you pick above stays.
 // --- Colours (open) ---
 const COLOURS = "cover"; // Colours: cover = Album cover, shuffle = New pair with every song, theme = Player's colour, own = Choose | Songs without a cover get a pair.
@@ -14,7 +15,7 @@ const FIRST = "#ff3b6b"; // First colour, if COLOURS is own
 const SECOND = "#38c6ff"; // Second colour, if COLOURS is own
 const SWAP = true; // Swap the two colours on a drop
 // --- Movement (folded) ---
-const TRAVEL = 50; // Forward speed, 0 to 100 | 0 stands still, 100 is twice as fast. The music varies it from there.
+const TRAVEL = 50; // Movement speed, 0 to 100 | Of the camera, or of the stage if that moves. 0 stands still, 100 is twice as fast. The music varies it from there.
 const SPIN = 50; // Spin speed, 0 to 100 | 0 stands still, 100 is twice as fast. Brackets only turn now and then.
 const WAY = "auto"; // Spin direction: auto = Change with the music, left = Always anticlockwise, right = Always clockwise
 const VARY = 50; // Speed changes with the music, 0 to 100 | 0 keeps both speeds steady, 100 makes big differences between styles and parts of a song.
@@ -27,6 +28,7 @@ const THICK = 25; // Line thickness, 0 to 100 | 0 is hair-thin, 100 is chunky.
 const BLOCKS = "both"; // Dark blocks: both = Behind the lights and around them, lights = Only behind the lights, hall = Only around them, none = None
 const OPENING = 120; // Chevron angle, 60 to 170, if SCENE is auto or chevron | In degrees: 60 is sharp, 170 is almost flat.
 const FLEX = 45; // Chevrons bend on the beat, 0 to 100, if SCENE is auto or chevron | 0 is stiff, 100 folds a lot on a big beat.
+const POINTS = 50; // Star points, 0 to 100, if SCENE is auto or star | 0 is blunt, 100 is sharp. They push out further on the beat.
 // --- Light (folded) ---
 const GLOW = 50; // Glow, 0 to 100 | 0 is bare lines, 100 is very hazy.
 const BEAMS = "auto"; // Light tracks: auto = Follow the music, lasers = Only lasers, soft = Only a soft glow, off = Off | Along the catwalk, high up on both sides. Following the music means lasers when it's loud and a soft glow when it's calm.
@@ -988,13 +990,20 @@ const smooth = (x) => { const k = clamp(x); return k * k * (3 - 2 * k); };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 // The settings, from what the sliders say to what the show needs.
-const set = () => ({ spin: SPIN / 50, close: CLOSE / 65, travel: TRAVEL / 50, flex: FLEX * 0.45, thick: 0.4 + THICK * 0.024, glow: GLOW / 50, mirror: MIRROR / 100, haze: HAZE / 100, flash: FLASH / 100, waves: WAVES / 100, beams: BEAMPOWER / 50, vary: VARY / 50, stay: Math.round((128 * 0.0625 ** (PACE / 100)) / 4) * 4 });
+const set = () => ({ spin: SPIN / 50, close: CLOSE / 65, travel: TRAVEL / 50, flex: FLEX * 0.45, points: POINTS / 100, thick: 0.4 + THICK * 0.024, glow: GLOW / 50, mirror: MIRROR / 100, haze: HAZE / 100, flash: FLASH / 100, waves: WAVES / 100, beams: BEAMPOWER / 50, vary: VARY / 50, stay: Math.round((128 * 0.0625 ** (PACE / 100)) / 4) * 4 });
 const floors = ["mirror", "water", "glass", "solid"], grounds = ["haze", "sea", "empty"];
 // A scene is a shape (its number in the shader), its size open and closed, after how many degrees it looks the same
 // again, how far a beat turns it, and how far apart the layers can be turned in each part of a song.
 const scenes = {
-  square: { shape: 0, open: 2, shut: 1.05, same: 90, notch: 22.5, drift: 5, calm: [0, 5, -4, 9], groove: [8, -12, 15, 0, -6, 22.5], build: [8, 45], drop: [45, 22.5, 30, -22.5], spiral: 8 },
+  square: { shape: 0, quarter: 22.5, opposite: 45, open: 2, shut: 1.05, same: 90, notch: 22.5, drift: 5, calm: [0, 5, -4, 9], groove: [8, -12, 15, 0, -6, 22.5], build: [8, 45], drop: [45, 22.5, 30, -22.5], spiral: 8 },
   chevron: { shape: 1, open: 2.35, shut: 1.2, same: 360, notch: 22.5, drift: 14, calm: [0, 15, -10, 24], groove: [30, -45, 60, 0, -72, 20, 180], build: [30, 180], drop: [180, 90, 120, -60], spiral: 30 },
+  // Its size is where the notches are, which come closest to the catwalk. The points stay out when it closes, so they grow sharper.
+  star: { shape: 3, open: 1.75, shut: 1.08, same: 72, notch: 18, drift: 5, calm: [0, 4, -3, 7.2], groove: [6, -9, 12, 0, -5, 36], build: [6, 36], drop: [36, 18, 24, -18], spiral: 6, quarter: 18, opposite: 36 },
+  triangle: { shape: 4, open: 1.6, shut: 1.08, same: 120, notch: 30, drift: 5, calm: [0, 5, -4, 9], groove: [10, -14, 20, 0, 60, -6], build: [10, 60], drop: [60, 30, 40, -30], spiral: 10, quarter: 30, opposite: 60 },
+  // Three arcs. The gaps between them close along with it.
+  ring: { shape: 5, open: 2.1, shut: 1.12, same: 120, notch: 30, drift: 9, calm: [0, 10, -8, 16], groove: [20, -30, 40, 0, 60, -12], build: [20, 60], drop: [60, 30, 40, -30], spiral: 20, quarter: 30, opposite: 60 },
+  // A round shutter of eight blades. The outside stays, the opening twists shut.
+  iris: { shape: 6, open: 1.8, shut: 1.08, same: 45, notch: 11.25, drift: 3, calm: [0, 3, -2, 5], groove: [5, -7, 9, 0, 22.5, -4], build: [5, 22.5], drop: [22.5, 11.25, 15, -11.25], spiral: 5, quarter: 11.25, opposite: 22.5 },
   // These don't spin. They slide in and out, and slam shut on a big beat at whatever angle they are. Now and then
   // they turn to another angle, before a slam or along with it, and stay there.
   bracket: { shape: 2, open: 1.3, shut: 1.08, same: 180, notch: 0, drift: 3, calm: [0, 10, 45, -15], groove: [0, 45, 90, -15, 30], build: [0, 90], drop: [90, 0, 45, -30], spiral: 12, slam: true, turns: [45, -45, 90, 45, -22.5, -45], gap: 1.1 },
@@ -1051,13 +1060,13 @@ function colours(v, m, s) {
 // ---- The show: the director ----
 let stage = null;
 function opening() {
-  return { layers: [], travel: 0, base: 0, spin: 0, way: 1, whirl: 0, rush: 1, busy: 2, gear: null, gearAt: 0, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre, 0], twist: 0, wish: 0, lean: 0, leanAt: null, leanBy: 0, stayed: 0, past: [], pick: 0, held: 0,
+  return { layers: [], travel: 0, base: 0, spin: 0, way: 1, whirl: 0, rush: 1, roamed: 0, roam: [0, 0, 0, 0, 0, 0], busy: 2, gear: null, gearAt: 0, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre, 0], twist: 0, wish: 0, lean: 0, leanAt: null, leanBy: 0, stayed: 0, past: [], pick: 0, held: 0,
     sure: 0, known: 0, long: 4, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "", beam: { look: "soft", next: "rails", power: 0, turn: -1, rest: false, line: [0, 0.1, 1, 0], ring: 0, dash: 0 } };
 }
 const another = (list, not, chance) => { const rest = list.filter((x) => x !== not); return rest[Math.floor(chance * rest.length)] ?? not; };
 /** How far each layer should be turned from the one in front, in degrees. */
 function twistFor(m, s, scene) {
-  const fixed = { line: 0, spiral: scene.spiral, quarter: scene.shape ? 90 : 22.5, opposite: scene.shape ? 180 : 45, own: TWISTBY }[TWIST];
+  const fixed = { line: 0, spiral: scene.spiral, quarter: scene.quarter ?? 90, opposite: scene.opposite ?? 180, own: TWISTBY }[TWIST];
   if (fixed !== undefined) return fixed;
   const of = (list) => list[s.pick % list.length], drift = (s.energy - 0.5) * scene.drift;
   if (m.section === "drop") return of(scene.drop); // the first is opposite: that's what a drop lands on
@@ -1166,7 +1175,12 @@ function direct(v, m, s) {
   s.spin += (s.whirl * o.spin * scene.notch * mix(step * 0.5, turned, s.sure) * (0.35 + 0.65 * s.punch) * TAU) / 360;
 
   // The row glides towards you. Layers that have passed come back at the far end.
-  s.travel += (o.travel * s.rush * dt * (0.12 + 0.75 * s.energy) * (1 + 0.8 * s.burst)) / (m.beat.period * 4);
+  if (STAGE === "still") { // or it all stays put, and the camera wanders about instead
+    s.travel = 0.4;
+    s.roamed += o.travel * s.rush * dt * 0.16 * (0.4 + s.energy);
+    const a = s.roamed, go = outside[s.shot] ? [0.9, 0.7, 1.4, 0.07, 0.03, 0.02] : [0.4, 0.22, 1.6, 0.09, 0.035, 0.05]; // how far: x, height, along the row, turned, tipped, rolled
+    s.roam = [Math.sin(a * 1.31 + 0.5), Math.sin(a * 0.83 + 2), 1 - Math.cos(a), Math.sin(a * 0.71 + 3.6), Math.sin(a * 1.13 + 1), Math.sin(a * 0.59)].map((x, i) => x * go[i]);
+  } else s.travel += (o.travel * s.rush * dt * (0.12 + 0.75 * s.energy) * (1 + 0.8 * s.burst)) / (m.beat.period * 4);
   s.wish = twistFor(m, s, scene);
   if (scene.turns && o.spin > 0) {
     if (m.beat.on && (m.bar.beat + 1) % bigEvery(s) === 0) { // a big beat is next: stay, turn before it, or turn with it
@@ -1251,14 +1265,21 @@ function place(v, m, s, layer, i, dt, dropped) {
   const shut = hard > 0 && s.set.close > 0 ? Math.max(hard, 0.5 * beat) : clamp((scene.slam ? 0.6 : 1) * s.set.close * Math.max(mix(loose, beat, s.sure), 0.35 * s.wind), 0, 1.25);
   layer.shut = shut;
   layer.z = (i + 1 - s.travel) * GAP + 0.4;
+  const near = layer.z - (outside[s.shot] ? 0 : s.roam[2]); // to the camera
   layer.angle = ((layer.turn + (layer.id % 2 ? 1 : -1) * s.snap * scene.same * 0.02) * TAU) / 360 + (scene.slam ? (layer.lean * TAU) / 360 : s.spin) + (scene.shape === 1 ? TAU / 4 : 0);
   layer.gap = scene.gap ? scene.gap * (1 - Math.min(1, shut)) + 1.2 * s.burst * (1 - i / LAYERS) : 0;
   layer.half = (clamp(OPENING - s.set.flex * Math.min(1, shut), 30, 175) * TAU) / 720;
   // Never into the catwalk, and out of the way of the camera.
   const least = (CLEAR + 0.032 * s.set.thick) / (scene.shape === 1 ? Math.sin(layer.half) : 1);
-  layer.size = Math.max(least, mix(1.9, 0, clamp((layer.z - 1) / 3)), mix(scene.open, scene.shut, shut) * (1 + 0.45 * s.burst * (1 - i / LAYERS)) * (1.3 - 0.3 * layer.grow));
+  layer.size = Math.max(least, mix(1.9, 0, clamp((near - 1) / 3)), mix(scene.open, scene.shut, shut) * (1 + 0.45 * s.burst * (1 - i / LAYERS)) * (1.3 - 0.3 * layer.grow));
+  // Nothing opens as far as the light tracks. Brackets stop sliding out, a star stops growing, first with its points.
+  if (scene.shape === 2) layer.gap = Math.min(layer.gap, Math.sqrt(3.95 ** 2 - (layer.size + 0.36) ** 2) - layer.size - 0.36);
+  if (scene.shape === 3) { layer.size = Math.max(least, Math.min(layer.size, 2.3)); layer.tip = Math.min(3.4, layer.size * (mix(1.4, 1.95, s.set.points) + 0.4 * Math.min(1, shut) + 0.2 * kick)); }
+  if (scene.shape === 4) { layer.size = Math.max(least, Math.min(layer.size, 1.68)); layer.tip = 0; }
+  if (scene.shape === 5) { layer.size = Math.min(layer.size, 3.3); layer.tip = 0.06 + 0.3 * (1 - Math.min(1, shut)); } // half a gap, as an angle
+  if (scene.shape === 6) { layer.size = Math.min(layer.size, 2.5); layer.tip = Math.max(2.75, layer.size + 0.8); layer.angle += 0.5 * Math.min(1, shut); }
   layer.there = clamp((LAYERS - i - 1 + s.travel) / 0.6);
-  layer.light = layer.grow * (0.42 + 0.3 * s.energy + 1.1 * kick + 0.5 * beat * s.sure + 0.8 * s.burst) * (v.playing ? 1 : 0.5) * clamp((layer.z - 0.8) / 2) * clamp((LAYERS + 0.4 - i - 1 + s.travel) / 2);
+  layer.light = layer.grow * (0.42 + 0.3 * s.energy + 1.1 * kick + 0.5 * beat * s.sure + 0.8 * s.burst) * (v.playing ? 1 : 0.5) * clamp((near - 0.8) / 2) * clamp((LAYERS + 0.4 - i - 1 + s.travel) / 2);
   layer.white = clamp(0.5 * kick + 0.7 * s.burst);
 }
 
@@ -1271,7 +1292,7 @@ uniform float far, away, over; // far: 1 from outside. away: the side of the hal
 uniform vec2 kinds;     // the catwalk's floor, and the one it had: 0 mirror, 1 water, 2 glass, 3 solid. The new one reaches up to front
 uniform vec4 layer[N];  // z, cos, sin, size
 uniform vec4 light[N];  // colour, white
-uniform vec4 form[N];   // shape, direction of an arm or the gap between brackets, a number of its own
+uniform vec4 form[N];   // shape, direction of an arm or the gap between brackets or how far a star's points or a shutter's blades reach, a number of its own
 uniform vec4 beam;      // the light tracks: how far turned, how far apart, how many lines, how strong
 uniform float softly, ring, dash; // 1 for a soft glow, for lines in a ring, for broken lines
 uniform float there[N]; // 0 while it fades in, far away
@@ -1285,7 +1306,37 @@ float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32)
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y); }
 float cloud(vec2 p) { return 0.55 * noise(p) + 0.3 * noise(p * 2.1 + 7.0) + 0.15 * noise(p * 4.3 + 3.0); }
 
+// Folds a star onto half of one of its five points. Gives the place seen from the tip, and the way from there to the notch.
+vec4 starred(vec2 p, float s, float tip) {
+  const vec2 a = vec2(0.809017, -0.587785), b = vec2(-0.809017, -0.587785);
+  p.x = abs(p.x); p -= 2.0 * max(dot(a, p), 0.0) * a; p -= 2.0 * max(dot(b, p), 0.0) * b; p.x = abs(p.x);
+  return vec4(p.x, p.y - tip, s * 0.587785, s * 0.809017 - tip);
+}
+// Triangle, ring and shutter: the light, or the solid piece that carries it. All are the same all the way round, so
+// it's enough to know one of their 3 or 8 parts, the one that points up.
+float rounded(vec2 p, float s, vec4 f, bool solid) {
+  const float mid = 0.1525, thin = 0.2075;
+  bool shutter = f.x > 5.5;
+  float r = max(length(p), 1e-4), part = shutter ? 0.7853982 : 2.0943951, round_ = atan(p.x, p.y), a = mod(round_ + 0.5 * part, part) - 0.5 * part;
+  if (f.x > 4.5 && !shutter) {
+    a = abs(a);
+    if (solid) return max(abs(r - s - mid) - thin, 0.02 - r * sin(clamp(a - f.y, -1.5, 1.5)));
+    return a > f.y ? abs(r - s) : length(r * vec2(sin(a), cos(a)) - s * vec2(sin(f.y), cos(f.y)));
+  }
+  vec2 q = r * vec2(sin(a), cos(a));
+  if (shutter) { // its blades end in lines that run on from the sides of the opening to the rim. d: how far outside the nearest one
+    float b = acos(min(1.0, s / r)), d = r * cos(b + mod(round_ - b + 0.5 * part, part) - 0.5 * part) - s;
+    if (solid) return max(max(s - 0.055 - q.y, r - f.y - 0.08), 0.045 - abs(d + 0.11)); // with a gap along every line
+    return min(length(vec2(max(abs(q.x) - 0.4142136 * s, 0.0), q.y - s)), length(vec2(d, max(r - f.y, 0.0) + max(s - r, 0.0))));
+  }
+  return solid ? max(abs(q.y - s - mid) - thin, r - 2.0 * s - 0.42) : length(vec2(max(abs(q.x) - 1.7320508 * s, 0.0), q.y - s));
+}
 float outline(vec2 p, float s, vec4 f) {
+  if (f.x > 3.5) return rounded(p, s, f, false);
+  if (f.x > 2.5) {
+    vec4 t = starred(p, s, f.y);
+    return length(t.xy - t.zw * clamp(dot(t.xy, t.zw) / dot(t.zw, t.zw), 0.0, 1.0));
+  }
   if (f.x < 0.5) { vec2 q = abs(p) - s; return abs(length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)); }
   if (f.x > 1.5) { // one bracket, the other is its mirror image
     p = abs(p); p.x -= f.y;
@@ -1305,10 +1356,12 @@ vec3 haloed(float d, vec4 l) { return l.rgb * glow * 0.067 * exp(-d * 2.6); }
 float box(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
 // The solid piece that carries a light, seen from the front: it lies behind the tube and along its outside, so it
 // stays clear of the catwalk too. A chevron's is one V that bends along, a square's is two halves, each an L, and
-// every bracket has its own.
+// every bracket has its own. A star's is one piece, with its tips cut off.
 const float BACK = 0.36;
 float housing(vec2 p, float s, vec4 f) {
   float mid = (BACK - 0.055) * 0.5, thin = (BACK + 0.055) * 0.5;
+  if (f.x > 3.5) return rounded(p, s, f, true);
+  if (f.x > 2.5) { vec4 t = starred(p, s, f.y); float d = abs(dot(t.xy, normalize(vec2(-t.w, t.z))) - mid); return max(d - thin, t.y - 0.4); }
   if (f.x < 0.5) {
     vec2 q = abs(p) - s;
     return max(abs(max(q.x, q.y) - mid) - thin, 0.018 - abs(p.x + p.y) * 0.7071);
@@ -1326,24 +1379,17 @@ float hall(vec2 p, float id) {
   return min(walls, box(p - vec2(2.4 * c - 1.2, 4.2 + 0.7 * b), vec2(1.0 + 1.3 * c, 0.4)));
 }
 // Goes through a slab from t0 to t1 until it touches a block. Gives where, or -1. And for a front, how far from its edge.
-vec2 meet(vec3 from, vec3 ray, float t0, float t1, vec2 c, int i, bool big) {
+${[["meetBack", `q.y -= ${MIDDLE.toFixed(2)}; q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x); d = housing(q, layer[i].w, form[i]);`], ["meetHall", "d = hall(q, form[i].w);"]].map(([name, what]) => `vec2 ${name}(vec3 from, vec3 ray, float t0, float t1, vec2 c, int i) {
   float t = max(t0, 0.02), side = length(ray.xy) + 1e-3, d = 0.0;
   for (int k = 0; k < 28; k++) {
     if (k > 8 && far < 0.5) break; // from outside a ray can run along a slab for a long way
-    vec2 q = (from + ray * t).xy; if (!big) { q.y -= ${MIDDLE.toFixed(2)}; q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x); }
-    d = big ? hall(q, form[i].w) : housing(q, layer[i].w, form[i]);
+    vec2 q = (from + ray * t).xy; ${what}
     if (d < 0.004) return vec2(t, k == 0 ? -d : -1.0); // touched at once: the front. Later: a side.
     t += 0.85 * d / side + 0.001;
     if (t > t1) break;
   }
   return vec2(-1.0);
-}
-// How far a ray passes from a light, instead of how far from it it goes through the light's plane.
-float beside(float d, vec2 q, vec2 dir, float along, int i) {
-  vec2 g = vec2(outline(q + vec2(0.002, 0.0), layer[i].w, form[i]), outline(q + vec2(0.0, 0.002), layer[i].w, form[i])) - d;
-  float lean = dot(dir, g / max(length(g), 1e-6)), s = -d * lean / (along * along + lean * lean);
-  return min(d, length(vec2(outline(q + dir * s, layer[i].w, form[i]), along * s))); // measured where the ray comes closest
-}
+}`).join("\n")}
 // Where a ray passes one of the two light tracks, and what it sees there. Every line runs straight along the row, so
 // how close a ray gets to it can be seen from the front.
 vec4 track(vec3 from, vec3 ray, float side, float pixel) {
@@ -1450,26 +1496,38 @@ void main() {
     float soft = t * pixel, end = on && !past ? deck : low && !sunk ? turnAt : 1e9; // what's under a floor is hidden, or seen in the next round
     vec2 c = layer[i].yz;
     // The black piece behind the tube. It swallows most of the glow, or it wouldn't look black.
-    vec2 back = blocks.x > 0.5 && t + 0.53 / ray.z > 0.05 ? meet(from, to, t + 0.03 / ray.z, t + 0.53 / ray.z, c, i, false) : vec2(-1.0);
+    vec2 back = blocks.x > 0.5 && t + 0.53 / ray.z > 0.05 ? meetBack(from, to, t + 0.03 / ray.z, t + 0.53 / ray.z, c, i) : vec2(-1.0);
     if (back.x > end) back.x = -1.0;
     if (t > 0.05) {
       vec3 p = from + to * t;
       if (seen) soft += (solid_ ? 0.16 : 0.012) * max(0.0, on ? p.y : p.y + 4.2) * (on ? 1.0 : 0.4);
       vec2 q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
-      float off = outline(q, layer[i].w, form[i]);
-      if (far > 0.5) off = beside(off, q, vec2(c.x * to.x + c.y * to.y, c.x * to.y - c.y * to.x), to.z, i);
+      // In loops, because the shape's code is copied to wherever it's called, and copies make the shader slower to start.
+      vec3 near = vec3(1e9); // here, and a little to the side and up
+      for (int k = 0; k < (far > 0.5 ? 3 : 1); k++) near[k] = outline(q + 0.002 * vec2(k == 1, k == 2), layer[i].w, form[i]);
+      float off = near.x, other = 1e9;
+      bool twice = glass && past; // glass lets you look through, and still reflects a little
+      vec2 also = vec2(0.0); float slip = 0.0;
+      if (far > 0.5) { // from the side: where the ray comes closest to the light, instead of where it goes through its plane
+        vec2 g = near.yz - off, dir = vec2(c.x * to.x + c.y * to.y, c.x * to.y - c.y * to.x);
+        float lean = dot(dir, g / max(length(g), 1e-6)), go = -off * lean / (to.z * to.z + lean * lean);
+        also = q + dir * go; slip = to.z * go;
+      }
+      if (twice) { p = from2 + to2 * t; q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x); }
+      for (int k = 0; k < 2; k++) {
+        if (k == 0 ? far < 0.5 : !twice) continue;
+        float d = outline(k == 0 ? also : q, layer[i].w, form[i]);
+        if (k == 0) off = min(off, length(vec2(d, slip))); else other = d;
+      }
       all += tube(off, thick, soft, light[i], back.x > 0.0 ? 0.07 : 1.0) * left * exp(-t * 0.045);
       mist += haloed(off, light[i]) * left * exp(-t * 0.045);
-      if (glass && past) { // glass lets you look through, and still reflects a little
-        p = from2 + to2 * t; q = p.xy - vec2(0.0, ${MIDDLE.toFixed(2)}); q = vec2(c.x * q.x + c.y * q.y, c.x * q.y - c.y * q.x);
-        all += tube(outline(q, layer[i].w, form[i]), thick, soft, light[i], 1.0) * left * 0.35 * shine * exp(-t * 0.045);
-      }
+      if (twice) all += tube(other, thick, soft, light[i], 1.0) * left * 0.35 * shine * exp(-t * 0.045);
     }
     for (int k = 0; k < 2; k++) {
       if ((k == 0 ? blocks.x : blocks.y) < 0.5) continue;
       float t0 = t + (k == 0 ? 0.03 : 0.95) / ray.z, t1 = t0 + (k == 0 ? 0.5 : 0.95) / ray.z;
       if (t1 < 0.05) continue;
-      vec2 m = k == 0 ? back : meet(from, to, t0, t1, c, i, true);
+      vec2 m = k == 0 ? back : meetHall(from, to, t0, t1, c, i);
       if (m.x < 0.0 || m.x > end) continue;
       all += upTo(m.x) * left; // what's in front of it
       vec3 p = from + to * m.x;
@@ -1568,6 +1626,8 @@ function show(v, m) {
 
   const out = !!outside[s.shot], zoom = Math.max(1.6 * Math.min(1, 0.25 + aspect * 0.75), out ? aspect * 0.75 : 0) * (1 + 0.03 * s.hit - 0.12 * s.burst + 0.12 * s.wind);
   let [x, y, yaw, pitch, roll, z] = s.cam; const sway = (1 - 0.5 * s.energy) * o.waves;
+  x += s.roam[0]; y += s.roam[1]; z += s.roam[2]; yaw += s.roam[3]; pitch += s.roam[4]; roll += s.roam[5];
+  if (!out) { x = clamp(x, -0.9, 0.9); y = clamp(y, 0.35, 1.6); }
   if (out) { // drifts along, and never looks back, however wide the panel is
     z += 1.1 * Math.sin(s.time * 0.17); y += 0.35 * Math.sin(s.time * 0.13 + 1);
     const most = (half) => Math.max(0, 1.47 - Math.atan(half));
@@ -1589,7 +1649,7 @@ function show(v, m) {
     const col = scenes[l.kind].shape ? (l.id % 2 ? one : two) : l.id % 6 < 3 ? one : two, there = l.there;
     layers.push(l.z, Math.cos(l.angle), Math.sin(l.angle), l.size);
     lights.push(...col.map((q) => q * l.light * (out ? 1.35 : 1)), l.white);
-    forms.push(scenes[l.kind].shape, ...(l.kind === "bracket" ? [l.gap, 0] : [-Math.cos(l.half), Math.sin(l.half)]), l.id % 97);
+    forms.push(scenes[l.kind].shape, ...(l.kind === "bracket" ? [l.gap, 0] : scenes[l.kind].shape >= 3 ? [l.tip, 0] : [-Math.cos(l.half), Math.sin(l.half)]), l.id % 97);
     theres.push(there);
   }
   gl.uniform4fv(at("layer"), layers); gl.uniform4fv(at("light"), lights); gl.uniform4fv(at("form"), forms); gl.uniform1fv(at("there"), theres); gl.uniform4fv(at("beam"), s.beam.line);

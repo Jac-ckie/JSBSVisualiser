@@ -67,7 +67,7 @@ function perform(options = {}, fps = 30) {
     const v = { t, dt: 1 / fps, rate: 44100, playing: true, raw: { mono: raw }, track: { title: "A", position: t } }, m = show.hear(v);
     show.direct(v, m, show.stage);
     const S = show.stage;
-    frames.push({ t, shot: S.shot, cam: [...S.cam], look: S.beam.look, power: S.beam.power, line: [...S.beam.line], reach: S.layers.map((l) => (l.kind === "square" ? l.size + 0.36 : l.kind === "bracket" ? Math.hypot(l.size + l.gap + 0.36, l.size + 0.36) / Math.SQRT2 : (l.size + 0.36 / Math.sin(l.half)) / Math.SQRT2) * Math.SQRT2), gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, whirl: S.whirl, rush: S.rush, busy: S.busy / 8, gone: S.id + S.travel, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, gap: S.layers[2].gap, lean: (S.layers[2].lean * Math.PI) / 180, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
+    frames.push({ t, shot: S.shot, cam: [...S.cam], look: S.beam.look, power: S.beam.power, line: [...S.beam.line], reach: S.layers.map((l) => (l.kind === "triangle" ? (2 * l.size + 0.42) / Math.SQRT2 : l.kind === "ring" ? (l.size + 0.36) / Math.SQRT2 : l.kind === "iris" ? (l.tip + 0.08) / Math.SQRT2 : l.kind === "star" ? Math.hypot(l.tip + 0.4, 0.3) / Math.SQRT2 : l.kind === "square" ? l.size + 0.36 : l.kind === "bracket" ? Math.hypot(l.size + l.gap + 0.36, l.size + 0.36) / Math.SQRT2 : (l.size + 0.36 / Math.sin(l.half)) / Math.SQRT2) * Math.SQRT2), gaps: S.layers.map((l) => (l.kind === "chevron" ? l.size * Math.sin(l.half) : l.size) - 0.055), scene: S.scene, wish: S.wish, spin: S.spin, whirl: S.whirl, rush: S.rush, busy: S.busy / 8, gone: S.id + S.travel, drop: m.drop.hit, bar: m.bar.on, section: m.section, beat: m.beat.phase, one: m.bar.beat === 0, size: S.layers[2].size, roam: [...S.roam], layerZ: S.layers.map((l) => l.z), tip: S.layers[2].tip, gap: S.layers[2].gap, lean: (S.layers[2].lean * Math.PI) / 180, id: S.layers[2].id, layers: S.layers.map((l) => [l.z, l.angle, l.size, l.light]) });
   }
   return frames;
 }
@@ -77,7 +77,7 @@ test("scenes only change on the 1 of a bar or on a drop, and a drop lands on opp
   assert.ok(turns.every((x) => x.bar || x.drop), "in the middle of a bar");
   const drop = f.find((x) => x.drop);
   assert.ok(drop && turns.includes(drop));
-  assert.equal(drop.wish, { square: 45, chevron: 180, bracket: 90 }[drop.scene]);
+  assert.equal(drop.wish, { square: 45, chevron: 180, bracket: 90, star: 36, triangle: 60, ring: 60, iris: 22.5 }[drop.scene]);
   assert.ok(f.every((x) => x.layers.flat().every(Number.isFinite)));
 });
 test("shapes are smallest on the 1, and options are obeyed", () => {
@@ -86,15 +86,22 @@ test("shapes are smallest on the 1, and options are obeyed", () => {
   const mean = (a) => a.reduce((s, x) => s + x.size, 0) / a.length, on = f.filter((x) => x.one && x.beat > 0.05 && x.beat < 0.22), off = f.filter((x) => x.beat > 0.6 && x.beat < 0.8); // the third layer is a touch later
   assert.ok(mean(on) < mean(off) * 0.85, `${mean(on)} and ${mean(off)}`);
 });
+test("stars shrink on the 1, spin, and their points push out as they close", () => {
+  const f = perform({ SCENE: "star" }).filter((x) => x.t > 10 && x.t < 18 && x.section === "groove"), mean = (a, k) => a.reduce((n, x) => n + k(x), 0) / a.length;
+  const on = f.filter((x) => x.one && x.beat > 0.05 && x.beat < 0.22), off = f.filter((x) => x.beat > 0.6 && x.beat < 0.8);
+  assert.ok(mean(on, (x) => x.size) < 0.85 * mean(off, (x) => x.size));
+  assert.ok(mean(on, (x) => x.tip / x.size) > 1.08 * mean(off, (x) => x.tip / x.size));
+  const spins = f.map((x) => x.spin); // there and back, when it sways
+  assert.ok(Math.max(...spins) - Math.min(...spins) > 0.3 && f.every((x) => x.tip > 1.2 * x.size));
+});
 test("no light or block ever touches the catwalk, however the options are set", () => {
   const corner = Math.hypot(0.8, 0.56); // from the middle they turn around
-  for (const options of [{}, { SCENE: "square", CLOSE: 100 }, { SCENE: "chevron", CLOSE: 100, OPENING: 60, FLEX: 100, THICK: 100 }, { SCENE: "bracket", CLOSE: 100, THICK: 100 }])
+  for (const options of [{}, { SCENE: "square", CLOSE: 100 }, { SCENE: "chevron", CLOSE: 100, OPENING: 60, FLEX: 100, THICK: 100 }, { SCENE: "bracket", CLOSE: 100, THICK: 100 }, { SCENE: "star", CLOSE: 100, THICK: 100 }, { SCENE: "triangle", CLOSE: 100, THICK: 100 }, { SCENE: "ring", CLOSE: 100, THICK: 100 }, { SCENE: "iris", CLOSE: 100, THICK: 100 }])
     assert.ok(Math.min(...perform(options, 20).flatMap((x) => x.gaps)) > corner, JSON.stringify(options));
 });
 test("no light ever reaches the light tracks, not even on a drop", () => {
-  const [x, y] = catwalk.match(/^let TRACK = \[([\d., ]+)\]/m)[1].split(",").map(Number), away = Math.hypot(x, y - 0.5);
-  for (const SCENE of ["square", "chevron", "bracket"]) for (const f of perform({ SCENE }, 20)) {
-    const [, apart, count] = f.line, wide = f.look === "ring" ? apart : (apart * (count - 1)) / 2;
+  for (const SCENE of ["square", "chevron", "bracket", "star", "triangle", "ring", "iris"]) for (const STAGE of ["still", "moving"]) for (const f of perform({ SCENE, STAGE }, 20)) {
+    const [x, y] = catwalk.match(/^let TRACK = \[([\d., ]+)\]/m)[1].split(",").map(Number), away = Math.hypot(x, y - 0.5), [, apart, count] = f.line, wide = f.look === "ring" ? apart : (apart * (count - 1)) / 2;
     assert.ok(Math.max(...f.reach) < away - wide, `${SCENE} at ${f.t}`);
     assert.ok(x + wide < 3.55, "into the hall");
   }
@@ -130,7 +137,7 @@ test("the camera goes outside now and then, or as told, and never flies through 
   assert.ok(perform({ CAMERA: "above" }, 20).every((x) => x.shot === "above" && x.cam[1] > 5));
 });
 test("spin and forward speed follow the part of the song and turn round, but only as told", () => {
-  const f = perform({ SCENE: "square" }), drop = f.find((x) => x.drop), mean = (a, k) => a.reduce((n, x) => n + Math.abs(x[k]), 0) / a.length;
+  const f = perform({ SCENE: "square", STAGE: "moving" }), drop = f.find((x) => x.drop), mean = (a, k) => a.reduce((n, x) => n + Math.abs(x[k]), 0) / a.length;
   const calm = f.filter((x) => x.section === "breakdown").slice(-30), loud = f.filter((x) => x.t > drop.t && x.section === "drop");
   assert.ok(mean(loud, "whirl") > 1.5 * mean(calm, "whirl") && mean(loud, "rush") > 1.5 * mean(calm, "rush"));
   assert.ok(f.some((x) => x.whirl > 0.2) && f.some((x) => x.whirl < -0.2), "never turns round");
@@ -138,7 +145,18 @@ test("spin and forward speed follow the part of the song and turn round, but onl
   f.forEach((x, i) => i && assert.ok(x.gone >= f[i - 1].gone && x.gone - f[i - 1].gone < 0.12, "forward only, and never a jump"));
   assert.ok(perform({ WAY: "left" }, 20).slice(20).every((x) => x.whirl > 0) && perform({ WAY: "right" }, 20).slice(20).every((x) => x.whirl < 0));
   assert.ok(perform({ VARY: 0 }, 20).slice(40).every((x) => Math.abs(x.rush - 1) < 0.05 && Math.abs(x.whirl) < 1.01));
-  assert.ok(perform({ SPIN: 0, TRAVEL: 0 }, 20).every((x, i, a) => x.spin === 0 && x.gone === a[0].gone));
+  assert.ok(perform({ SPIN: 0, TRAVEL: 0, STAGE: "moving" }, 20).every((x, i, a) => x.spin === 0 && x.gone === a[0].gone));
+});
+test("a still stage stays put while the camera wanders, gently and without jumps", () => {
+  const f = perform({ SCENE: "ring", CAMERA: "centre" });
+  assert.ok(f.every((x) => x.gone === f[0].gone && x.layerZ.every((z, i) => z === f[0].layerZ[i])), "the stage moved");
+  assert.ok(f.some((x) => Math.abs(x.spin - f[0].spin) > 1), "shapes still spin");
+  for (const [i, most] of [[0, 0.45], [1, 0.25], [2, 3.3]]) {
+    const at = f.map((x) => x.roam[i]);
+    assert.ok(Math.max(...at) - Math.min(...at) > most / 4, "hardly moves");
+    at.forEach((x, k) => k && assert.ok(Math.abs(x) <= most && Math.abs(x - at[k - 1]) < 0.06, "a jump"));
+  }
+  assert.ok(perform({ TRAVEL: 0 }, 20).every((x, i, a) => x.shot !== a[0].shot || x.roam.every((r, k) => r === a[0].roam[k])));
 });
 test("every style has its own pace", () => {
   const speed = (GENRE) => { const f = perform({ GENRE, WAY: "left", SCENE: "square" }, 20).filter((x) => x.t > 6); return ["whirl", "rush"].map((k) => f.reduce((n, x) => n + x[k], 0) / f.length); };

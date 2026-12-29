@@ -67,7 +67,7 @@ for (const camera of ["outleft", "above", "below"]) await check(`catwalk from ou
   await drawn();
   assert.ok((await shot(`catwalk-${camera}`)) > 200);
 });
-for (const scene of ["square", "chevron", "bracket"]) await check(`catwalk: ${scene}`, async () => {
+for (const scene of ["square", "chevron", "bracket", "star", "triangle", "ring", "iris"]) await check(`catwalk: ${scene}`, async () => {
   for (const debug of ["false", "true"]) {
     assert.deepEqual(await run(catwalk.replace('SCENE = "auto"', `SCENE = "${scene}"`).replace("DEBUG = false", "DEBUG = " + debug), 1500), []);
     await drawn();
