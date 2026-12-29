@@ -1013,6 +1013,25 @@ const shots = { centre: [0, 1.15, 0, -0.05, 0], low: [0, 0.4, 0, 0.03, 0], high:
 // From outside: also how far along the row. That's never the start of it, where layers disappear.
 const outside = { outleft: [-8.2, 2.7, 0.72, -0.17, 0, 5], outright: [8.2, 2.7, -0.72, -0.17, 0, 5], above: [-3, 8.2, 0.2, -0.74, 0.1, 3.5], below: [6.2, -2.7, -0.62, 0.2, 0.06, 5] };
 const views = { ...shots, ...outside };
+/** One move of the camera, while the stage stands still: where it starts and ends, as x, height, along the row, turned, tipped, rolled. */
+function path(move, shot, way) {
+  const [x, y, yaw, pitch] = views[shot], out = !!outside[shot];
+  let ends;
+  if (move === "push" || move === "pull") {
+    // Inside it stays in front of the nearest shape. From outside it moves the way it looks.
+    const at = (d) => (out ? [Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d, 0, 0, 0] : [0, 0, d, 0, 0, 0]);
+    ends = out ? [at(-1), at(2)] : [at(-1.4), at(0.6)];
+    if (move === "pull") ends.reverse();
+  } else if (move === "slide") { // from outside, along the row
+    ends = out ? [[0, 0, -0.9, 0, 0, 0], [0, 0, 2.8, 0, 0, 0]] : [[-0.45, 0, -0.6, 0.07, 0, 0.03], [0.45, 0, -0.3, -0.07, 0, -0.03]];
+    if (way < 0) ends.reverse();
+  } else {
+    ends = out ? [[0, -1, 0, 0, 0.07, 0], [0, 1.2, 0, 0, -0.07, 0]] : [[0, -0.4, -0.7, 0, 0.06, 0], [0, 0.45, -0.3, 0, -0.07, 0]];
+    if (way < 0) ends.reverse();
+  }
+  if (!out) for (const e of ends) { e[0] = clamp(x + e[0], -0.9, 0.9) - x; e[1] = clamp(y + e[1], 0.35, 1.6) - y; }
+  return ends;
+}
 const pairs = [["#ff3b6b", "#38c6ff"], ["#ff2fd0", "#2ff3ff"], ["#7dff3a", "#9a4bff"], ["#ff7a1f", "#4fb7ff"], ["#8f5bff", "#ffc53a"], ["#19e0c0", "#b04bff"], ["#ff4632", "#ffb52e"], ["#3a6bff", "#25ffd0"]];
 
 // ---- The show: colours ----
@@ -1060,7 +1079,7 @@ function colours(v, m, s) {
 // ---- The show: the director ----
 let stage = null;
 function opening() {
-  return { layers: [], travel: 0, base: 0, spin: 0, way: 1, whirl: 0, rush: 1, roamed: 0, roam: [0, 0, 0, 0, 0, 0], busy: 2, gear: null, gearAt: 0, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre, 0], twist: 0, wish: 0, lean: 0, leanAt: null, leanBy: 0, stayed: 0, past: [], pick: 0, held: 0,
+  return { layers: [], travel: 0, base: 0, spin: 0, way: 1, whirl: 0, rush: 1, move: null, moved: 0, path: null, roam: [0, 0, 0, 0, 0, 0], busy: 2, gear: null, gearAt: 0, pos: 0, id: 0, scene: null, since: 0, next: false, floor: "mirror", floorWas: "mirror", floorAt: 99, floorBars: 0, ground: "haze", fog: 1, sea: 0, time: 0, step: 1 / 60, clock: null, bar: 0, hit: 0, snap: 0, breath: 0.4, wind: 0, shot: "centre", shotBeats: 0, cam: [...shots.centre, 0], twist: 0, wish: 0, lean: 0, leanAt: null, leanBy: 0, stayed: 0, past: [], pick: 0, held: 0,
     sure: 0, known: 0, long: 4, punch: 0, energy: 0.3, burst: 0, flash: 0, kicks: [], haze: 0.5, one: null, two: null, swapped: false, song: null, cover: undefined, fromCover: null, section: "", beam: { look: "soft", next: "rails", power: 0, turn: -1, rest: false, line: [0, 0.1, 1, 0], ring: 0, dash: 0 } };
 }
 const another = (list, not, chance) => { const rest = list.filter((x) => x !== not); return rest[Math.floor(chance * rest.length)] ?? not; };
@@ -1175,11 +1194,19 @@ function direct(v, m, s) {
   s.spin += (s.whirl * o.spin * scene.notch * mix(step * 0.5, turned, s.sure) * (0.35 + 0.65 * s.punch) * TAU) / 360;
 
   // The row glides towards you. Layers that have passed come back at the far end.
-  if (STAGE === "still") { // or it all stays put, and the camera wanders about instead
+  if (STAGE === "still") { // or it all stays put, and every shot is one move of the camera
     s.travel = 0.4;
-    s.roamed += o.travel * s.rush * dt * 0.16 * (0.4 + s.energy);
-    const a = s.roamed, go = outside[s.shot] ? [0.9, 0.7, 1.4, 0.07, 0.03, 0.02] : [0.4, 0.22, 1.6, 0.09, 0.035, 0.05]; // how far: x, height, along the row, turned, tipped, rolled
-    s.roam = [Math.sin(a * 1.31 + 0.5), Math.sin(a * 0.83 + 2), 1 - Math.cos(a), Math.sin(a * 0.71 + 3.6), Math.sin(a * 1.13 + 1), Math.sin(a * 0.59)].map((x, i) => x * go[i]);
+    const fixed = !!views[CAMERA] && m.bar.on && s.shotBeats >= 16, first = !s.move;
+    if (first || dropped || s.shot !== was || fixed) {
+      s.move = dropped ? "push" : another(["push", "pull", "slide", "rise"], s.move, m.random(m.bar.count + 70)); // a drop always goes in
+      s.moved = 0; s.path = path(s.move, s.shot, m.random(m.bar.count + 80) < 0.5 ? -1 : 1);
+      if (dropped) cut = true;
+      else if (fixed) s.path[0] = [...s.roam]; // the view stays, so go on from here
+      if (dropped || fixed) s.shotBeats = 0;
+    }
+    s.moved += o.travel * s.rush * dt * 0.18 * (0.4 + s.energy);
+    const p = 1 - Math.exp(-s.moved); // slower and slower, so it never stops with a jerk
+    s.roam = blend(s.roam, s.path[0].map((a, i) => (o.travel ? mix(a, s.path[1][i], p) : 0)), cut || first ? 1 : ease(1.1, dt));
   } else s.travel += (o.travel * s.rush * dt * (0.12 + 0.75 * s.energy) * (1 + 0.8 * s.burst)) / (m.beat.period * 4);
   s.wish = twistFor(m, s, scene);
   if (scene.turns && o.spin > 0) {
@@ -1271,7 +1298,7 @@ function place(v, m, s, layer, i, dt, dropped) {
   layer.half = (clamp(OPENING - s.set.flex * Math.min(1, shut), 30, 175) * TAU) / 720;
   // Never into the catwalk, and out of the way of the camera.
   const least = (CLEAR + 0.032 * s.set.thick) / (scene.shape === 1 ? Math.sin(layer.half) : 1);
-  layer.size = Math.max(least, mix(1.9, 0, clamp((near - 1) / 3)), mix(scene.open, scene.shut, shut) * (1 + 0.45 * s.burst * (1 - i / LAYERS)) * (1.3 - 0.3 * layer.grow));
+  layer.size = Math.max(least, STAGE === "still" ? 0 : mix(1.9, 0, clamp((near - 1) / 3)), mix(scene.open, scene.shut, shut) * (1 + 0.45 * s.burst * (1 - i / LAYERS)) * (1.3 - 0.3 * layer.grow));
   // Nothing opens as far as the light tracks. Brackets stop sliding out, a star stops growing, first with its points.
   if (scene.shape === 2) layer.gap = Math.min(layer.gap, Math.sqrt(3.95 ** 2 - (layer.size + 0.36) ** 2) - layer.size - 0.36);
   if (scene.shape === 3) { layer.size = Math.max(least, Math.min(layer.size, 2.3)); layer.tip = Math.min(3.4, layer.size * (mix(1.4, 1.95, s.set.points) + 0.4 * Math.min(1, shut) + 0.2 * kick)); }
@@ -1279,7 +1306,7 @@ function place(v, m, s, layer, i, dt, dropped) {
   if (scene.shape === 5) { layer.size = Math.min(layer.size, 3.3); layer.tip = 0.06 + 0.3 * (1 - Math.min(1, shut)); } // half a gap, as an angle
   if (scene.shape === 6) { layer.size = Math.min(layer.size, 2.5); layer.tip = Math.max(2.75, layer.size + 0.8); layer.angle += 0.5 * Math.min(1, shut); }
   layer.there = clamp((LAYERS - i - 1 + s.travel) / 0.6);
-  layer.light = layer.grow * (0.42 + 0.3 * s.energy + 1.1 * kick + 0.5 * beat * s.sure + 0.8 * s.burst) * (v.playing ? 1 : 0.5) * clamp((near - 0.8) / 2) * clamp((LAYERS + 0.4 - i - 1 + s.travel) / 2);
+  layer.light = layer.grow * (0.42 + 0.3 * s.energy + 1.1 * kick + 0.5 * beat * s.sure + 0.8 * s.burst) * (v.playing ? 1 : 0.5) * (STAGE === "still" ? clamp((near - 0.4) / 0.9) : clamp((near - 0.8) / 2)) * clamp((LAYERS + 0.4 - i - 1 + s.travel) / 2);
   layer.white = clamp(0.5 * kick + 0.7 * s.burst);
 }
 
@@ -1629,7 +1656,8 @@ function show(v, m) {
   x += s.roam[0]; y += s.roam[1]; z += s.roam[2]; yaw += s.roam[3]; pitch += s.roam[4]; roll += s.roam[5];
   if (!out) { x = clamp(x, -0.9, 0.9); y = clamp(y, 0.35, 1.6); }
   if (out) { // drifts along, and never looks back, however wide the panel is
-    z += 1.1 * Math.sin(s.time * 0.17); y += 0.35 * Math.sin(s.time * 0.13 + 1);
+    const drift = STAGE === "still" ? 0.2 : 1;
+    z += 1.1 * drift * Math.sin(s.time * 0.17); y += 0.35 * drift * Math.sin(s.time * 0.13 + 1);
     const most = (half) => Math.max(0, 1.47 - Math.atan(half));
     yaw = clamp(yaw, -most(aspect / zoom), most(aspect / zoom)); pitch = clamp(pitch, -most(1 / zoom), most(1 / zoom));
   }
@@ -1791,7 +1819,7 @@ function debugOver(v, m) {
   const bright = `rgb(${s.one.map((x) => Math.round(255 * clamp(0.25 + 0.75 * x ** 0.45)))})`;
   const look = { t: v.t, dt: v.dt, w: v.w, h: v.h - 24, wave: v.wave, track: v.track, bars: (n) => v.bars(n), mix: (...a) => v.mix(...a), ink: "#f4f4f6", muted: "#a9a9b4", rule: "#3d3d47", paper: "#0c0c10", accent: bright, danger: "#ff6b6b", card: "rgba(8,8,12,0.62)" };
   g.save(); debug(look, m, g); g.restore();
-  const line = `${s.scene} for ${s.since} beats, ${s.long} to the bar, ${s.floor} over ${s.ground}, camera ${s.shot}, ${s.wish.toFixed(0)}° between layers, spin ${Math.abs(s.whirl).toFixed(1)}× ${s.whirl > 0 ? "anticlockwise" : "clockwise"}, forward ${s.rush.toFixed(1)}×, tracks ${s.beam.look} ${Math.round(s.beam.power * 100)}%, ${Math.round((s.fit?.size ?? 1) * 100)}% sharp`;
+  const line = `${s.scene} for ${s.since} beats, ${s.long} to the bar, ${s.floor} over ${s.ground}, camera ${s.shot}${s.move ? ` (${s.move})` : ""}, ${s.wish.toFixed(0)}° between layers, spin ${Math.abs(s.whirl).toFixed(1)}× ${s.whirl > 0 ? "anticlockwise" : "clockwise"}, forward ${s.rush.toFixed(1)}×, tracks ${s.beam.look} ${Math.round(s.beam.power * 100)}%, ${Math.round((s.fit?.size ?? 1) * 100)}% sharp`;
   g.font = "11px system-ui, sans-serif";
   const wide = Math.min(v.w - 10, g.measureText(line).width + 14);
   g.fillStyle = look.card; g.fillRect(5, v.h - 23, wide, 18);
